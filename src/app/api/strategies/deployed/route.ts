@@ -1,0 +1,62 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/server/auth';
+import { logAudit } from '@/server/audit';
+import { listDeployments, createDeployment } from '@/server/strategy-runner';
+import type { StrategyType, BacktestParams } from '@/lib/backtest';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: NextRequest) {
+  const auth = requireAuth(req);
+  if (!auth.ok) return auth.error;
+  const status = req.nextUrl.searchParams.get('status');
+  const list = listDeployments(status ?? undefined);
+  return NextResponse.json({ ok: true, data: { deployments: list } });
+}
+
+export async function POST(req: NextRequest) {
+  const auth = requireAuth(req);
+  if (!auth.ok) return auth.error;
+  try {
+    const body = await req.json();
+    const { libraryId, name, symbol, tf, strategyType, params, sizeUsd, stopLossPct, takeProfitPct, backtestStats } = body;
+    if (!libraryId || !name || !symbol || !tf || !strategyType) {
+      return NextResponse.json(
+        { ok: false, error: 'libraryId, name, symbol, tf, strategyType required' },
+        { status: 400 },
+      );
+    }
+    const deployment = createDeployment({
+      libraryId: String(libraryId),
+      name: String(name),
+      symbol: String(symbol).toUpperCase(),
+      tf: String(tf),
+      strategyType: strategyType as StrategyType,
+      params: (params ?? {}) as BacktestParams,
+      sizeUsd: typeof sizeUsd === 'number' ? sizeUsd : 1000,
+      stopLossPct: typeof stopLossPct === 'number' ? stopLossPct : 0,
+      takeProfitPct: typeof takeProfitPct === 'number' ? takeProfitPct : 0,
+      backtestStats: backtestStats && typeof backtestStats === 'object' ? backtestStats : null,
+    });
+    logAudit({
+      category: 'STRATEGY',
+      actor: auth.actor,
+      action: 'STRATEGY_DEPLOYED',
+      target: deployment.id.slice(0, 8),
+      detail: {
+        name: deployment.name,
+        symbol: deployment.symbol,
+        tf: deployment.tf,
+        strategyType: deployment.strategy_type,
+        sizeUsd: deployment.size_usd,
+        stopLossPct: deployment.stop_loss_pct,
+        takeProfitPct: deployment.take_profit_pct,
+        backtestStatsJson: deployment.backtest_stats_json,
+      },
+      outcome: 'OK',
+    });
+    return NextResponse.json({ ok: true, data: { deployment } });
+  } catch (e) {
+    return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
+  }
+}
