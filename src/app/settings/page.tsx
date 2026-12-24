@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/Select';
 import { MfaPanel } from '@/components/settings/MfaPanel';
 import { UsersPanel } from '@/components/settings/UsersPanel';
 import { ChangePasswordPanel } from '@/components/settings/ChangePasswordPanel';
+import { ApiKeysPanel } from '@/components/settings/ApiKeysPanel';
 import { INSTRUMENTS, INSTRUMENT_BY_SYMBOL } from '@/lib/instruments';
 import { cn, fmtTime } from '@/lib/format';
 
@@ -211,6 +212,8 @@ export default function SettingsPage() {
       <ChangePasswordPanel />
 
       <UsersPanel />
+
+      <ApiKeysPanel />
 
       <Panel title="Server-side secret presence" subtitle="Presence check only. No env value is ever returned to the browser." density="tight">
         {status.loading && !status.data ? (

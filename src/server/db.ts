@@ -322,6 +322,23 @@ function initSchema(db: DatabaseSync) {
   // Phase 6P: login lockout
   try { db.exec('ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0'); } catch {}
   try { db.exec('ALTER TABLE users ADD COLUMN locked_until TEXT'); } catch {}
+
+  // Phase 6Q: API key vault (encrypted at rest)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      key_prefix TEXT NOT NULL,
+      key_hash TEXT NOT NULL,
+      encrypted_key TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      last_used_at TEXT,
+      revoked_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(key_prefix);
+    CREATE INDEX IF NOT EXISTS idx_api_keys_revoked ON api_keys(revoked_at);
+  `);
 }
 
 export function getSetting(key: string): string | null {
