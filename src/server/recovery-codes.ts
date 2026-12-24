@@ -31,13 +31,16 @@ export type RecoveryCodeStatus = {
   generatedAt: string | null;
 };
 
-export function getRecoveryCodeStatus(): RecoveryCodeStatus {
+export function getRecoveryCodeStatus(userId: string | null = null): RecoveryCodeStatus {
   const db = getDb();
-  const row = db
-    .prepare(
-      'SELECT COUNT(*) AS total, SUM(CASE WHEN used_at IS NULL THEN 1 ELSE 0 END) AS remaining, MIN(created_at) AS generated_at FROM mfa_recovery_codes',
-    )
-    .get() as { total: number; remaining: number | null; generated_at: string | null };
+  const row = userId
+    ? (db.prepare(
+        'SELECT COUNT(*) AS total, SUM(CASE WHEN used_at IS NULL THEN 1 ELSE 0 END) AS remaining, MIN(created_at) AS generated_at FROM mfa_recovery_codes WHERE user_id = ?',
+      ).get(userId) as { total: number; remaining: number | null; generated_at: string | null } | undefined)
+    : (db.prepare(
+        'SELECT COUNT(*) AS total, SUM(CASE WHEN used_at IS NULL THEN 1 ELSE 0 END) AS remaining, MIN(created_at) AS generated_at FROM mfa_recovery_codes WHERE user_id IS NULL',
+      ).get() as { total: number; remaining: number | null; generated_at: string | null } | undefined);
+
   return {
     total: Number(row?.total ?? 0),
     remaining: Number(row?.remaining ?? 0),
@@ -45,14 +48,15 @@ export function getRecoveryCodeStatus(): RecoveryCodeStatus {
   };
 }
 
-export function generateRecoveryCodes(): { codes: string[]; status: RecoveryCodeStatus } {
+export function generateRecoveryCodes(userId: string | null = null): { codes: string[]; status: RecoveryCodeStatus } {
   const db = getDb();
   const now = new Date().toISOString();
 
-  db.prepare('DELETE FROM mfa_recovery_codes').run();
+  if (userId) db.prepare('DELETE FROM mfa_recovery_codes WHERE user_id = ?').run(userId);
+  else db.prepare('DELETE FROM mfa_recovery_codes WHERE user_id IS NULL').run();
 
   const insert = db.prepare(
-    'INSERT INTO mfa_recovery_codes (id, code_hash, used_at, created_at) VALUES (?, ?, NULL, ?)',
+    'INSERT INTO mfa_recovery_codes (id, code_hash, used_at, created_at, user_id) VALUES (?, ?, NULL, ?, ?)',
   );
 
   const codes: string[] = [];
@@ -61,21 +65,21 @@ export function generateRecoveryCodes(): { codes: string[]; status: RecoveryCode
     const normalized = normalizeCode(code);
     const hash = bcrypt.hashSync(normalized, 10);
     const id = 'rc-' + crypto.randomBytes(8).toString('hex');
-    insert.run(id, hash, now);
+    insert.run(id, hash, now, userId);
     codes.push(code);
   }
 
-  return { codes, status: getRecoveryCodeStatus() };
+  return { codes, status: getRecoveryCodeStatus(userId) };
 }
 
-export function consumeRecoveryCode(rawCode: string): boolean {
+export function consumeRecoveryCode(rawCode: string, userId: string | null = null): boolean {
   const normalized = normalizeCode(rawCode);
   if (normalized.length === 0) return false;
 
   const db = getDb();
-  const rows = db
-    .prepare('SELECT id, code_hash FROM mfa_recovery_codes WHERE used_at IS NULL')
-    .all() as { id: string; code_hash: string }[];
+  const rows = userId
+    ? (db.prepare('SELECT id, code_hash FROM mfa_recovery_codes WHERE used_at IS NULL AND user_id = ?').all(userId) as { id: string; code_hash: string }[])
+    : (db.prepare('SELECT id, code_hash FROM mfa_recovery_codes WHERE used_at IS NULL AND user_id IS NULL').all() as { id: string; code_hash: string }[]);
 
   for (const row of rows) {
     let matches = false;
@@ -94,10 +98,11 @@ export function consumeRecoveryCode(rawCode: string): boolean {
   return false;
 }
 
-export function clearRecoveryCodes(): void {
+export function clearRecoveryCodes(userId: string | null = null): void {
   try {
     const db = getDb();
-    db.prepare('DELETE FROM mfa_recovery_codes').run();
+    if (userId) db.prepare('DELETE FROM mfa_recovery_codes WHERE user_id = ?').run(userId);
+    else db.prepare('DELETE FROM mfa_recovery_codes WHERE user_id IS NULL').run();
   } catch {
     // non-fatal
   }

@@ -106,6 +106,7 @@ export function setUserDisabled(id: string, disabled: boolean): boolean {
 
 export function deleteUser(id: string): boolean {
   const db = getDb();
+  try { db.prepare('DELETE FROM mfa_recovery_codes WHERE user_id = ?').run(id); } catch {}
   const res = db.prepare('DELETE FROM users WHERE id = ?').run(id) as { changes: number | bigint };
   return Number(res.changes) === 1;
 }
@@ -117,4 +118,17 @@ export function touchUserLogin(id: string): void {
   } catch {
     // non-fatal
   }
+}
+
+/**
+ * Resolve a session actor into a MFA scope.
+ * - 'local-user' -> null (legacy global MFA)
+ * - named user   -> user.id (per-user MFA)
+ * - undefined    -> actor invalid/disabled (caller should 401)
+ */
+export function resolveActorUserId(actor: string): string | null | undefined {
+  if (actor === 'local-user') return null;
+  const u = findUserByUsername(actor);
+  if (!u || u.disabled_at) return undefined;
+  return u.id;
 }

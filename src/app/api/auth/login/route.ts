@@ -3,7 +3,7 @@ import {
   checkPassword, createSessionToken, isAuthRequired,
   AUTH_COOKIE_NAME, AUTH_SESSION_TTL_SEC,
 } from '@/server/auth';
-import { getMfaEnabled, getMfaSecret } from '@/server/mfa';
+import { isMfaEnabledForScope, getMfaSecretForScope } from '@/server/mfa';
 import { verifyTotp } from '@/server/totp';
 import { logAudit } from '@/server/audit';
 import { consumeRecoveryCode } from '@/server/recovery-codes';
@@ -51,10 +51,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // MFA gate (global)
-    if (getMfaEnabled()) {
+    // MFA gate scoped: per-user for named users, global for local-user
+    if (isMfaEnabledForScope(userId)) {
       if (recoveryCode) {
-        if (!consumeRecoveryCode(recoveryCode)) {
+        if (!consumeRecoveryCode(recoveryCode, userId)) {
           logAudit({ category: 'SYSTEM', actor, action: 'MFA_RECOVERY_CODE_FAILED', outcome: 'REJECTED' });
           return NextResponse.json(
             { ok: false, error: 'Invalid or already-used recovery code', code: 'MFA_RECOVERY_INVALID' },
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
         }
         logAudit({ category: 'SYSTEM', actor, action: 'MFA_RECOVERY_CODE_USED', outcome: 'OK' });
       } else {
-        const secret = getMfaSecret();
+        const secret = getMfaSecretForScope(userId);
         if (!secret) {
           logAudit({ category: 'SYSTEM', actor, action: 'MFA_CONFIG_ERROR', outcome: 'FAIL' });
           return NextResponse.json(

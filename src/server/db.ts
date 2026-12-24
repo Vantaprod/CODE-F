@@ -193,7 +193,7 @@ function initSchema(db: DatabaseSync) {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('trading_mode', 'observe', ?)`).run(now);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('kill_switch_state', 'ARMED', ?)`).run(now);
 
-  // Phase 6C ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â sessions table for revocation tracking
+  // Phase 6C ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â sessions table for revocation tracking
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -311,6 +311,13 @@ function initSchema(db: DatabaseSync) {
     );
     CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
   `);
+
+  // Phase 6N: per-user MFA + recovery code scoping
+  try { db.exec('ALTER TABLE users ADD COLUMN mfa_secret TEXT'); } catch {}
+  try { db.exec('ALTER TABLE users ADD COLUMN mfa_enabled INTEGER NOT NULL DEFAULT 0'); } catch {}
+  try { db.exec('ALTER TABLE users ADD COLUMN mfa_enabled_at TEXT'); } catch {}
+  try { db.exec('ALTER TABLE mfa_recovery_codes ADD COLUMN user_id TEXT'); } catch {}
+  try { db.exec('CREATE INDEX IF NOT EXISTS idx_recovery_user ON mfa_recovery_codes(user_id, used_at)'); } catch {}
 }
 
 export function getSetting(key: string): string | null {
