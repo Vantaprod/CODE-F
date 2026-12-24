@@ -789,6 +789,13 @@ export default function StrategyLabPage() {
                       >
                         LOAD
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => deployStrategy(s)}
+                        className="cf-focus border border-accent/60 bg-accent/10 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20"
+                      >
+                        DEPLOY
+                      </button>
                     </div>
                   </div>
                 </li>
