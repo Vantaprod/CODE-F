@@ -285,6 +285,17 @@ function initSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_signals_dep_at ON strategy_signals(deployment_id, at DESC);
     CREATE INDEX IF NOT EXISTS idx_signals_at ON strategy_signals(at DESC);
   `);
+
+  // Phase 6L: MFA recovery codes (single-use, hashed)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+      id TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_recovery_unused ON mfa_recovery_codes(used_at);
+  `);
 }
 
 export function getSetting(key: string): string | null {

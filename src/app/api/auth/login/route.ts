@@ -6,6 +6,7 @@ import {
 import { getMfaEnabled, getMfaSecret } from '@/server/mfa';
 import { verifyTotp } from '@/server/totp';
 import { logAudit } from '@/server/audit';
+import { consumeRecoveryCode } from '@/server/recovery-codes';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const password = String((body as any).password ?? '');
     const totp = String((body as any).totp ?? '').trim();
+    const recoveryCode = String((body as any).recoveryCode ?? '').trim();
 
     if (!password) {
       return NextResponse.json({ ok: false, error: 'Password required' }, { status: 400 });
@@ -26,28 +28,39 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Invalid password' }, { status: 401 });
     }
 
-    // If MFA is enabled, enforce a valid TOTP code
+    // If MFA is enabled, enforce a valid TOTP code or single-use recovery code
     if (getMfaEnabled()) {
-      const secret = getMfaSecret();
-      if (!secret) {
-        logAudit({ category: 'SYSTEM', actor: 'unknown', action: 'MFA_CONFIG_ERROR', outcome: 'FAIL' });
-        return NextResponse.json(
-          { ok: false, error: 'MFA is enabled but the secret is missing — recover from DB backup or reset', code: 'MFA_CONFIG_ERROR' },
-          { status: 500 },
-        );
-      }
-      if (!totp) {
-        return NextResponse.json(
-          { ok: false, error: 'Two-factor code required', code: 'MFA_REQUIRED' },
-          { status: 401 },
-        );
-      }
-      if (!verifyTotp(secret, totp)) {
-        logAudit({ category: 'SYSTEM', actor: 'unknown', action: 'MFA_FAILED', outcome: 'REJECTED' });
-        return NextResponse.json(
-          { ok: false, error: 'Invalid two-factor code', code: 'MFA_INVALID' },
-          { status: 401 },
-        );
+      if (recoveryCode) {
+        if (!consumeRecoveryCode(recoveryCode)) {
+          logAudit({ category: 'SYSTEM', actor: 'unknown', action: 'MFA_RECOVERY_CODE_FAILED', outcome: 'REJECTED' });
+          return NextResponse.json(
+            { ok: false, error: 'Invalid or already-used recovery code', code: 'MFA_RECOVERY_INVALID' },
+            { status: 401 },
+          );
+        }
+        logAudit({ category: 'SYSTEM', actor: 'unknown', action: 'MFA_RECOVERY_CODE_USED', outcome: 'OK' });
+      } else {
+        const secret = getMfaSecret();
+        if (!secret) {
+          logAudit({ category: 'SYSTEM', actor: 'unknown', action: 'MFA_CONFIG_ERROR', outcome: 'FAIL' });
+          return NextResponse.json(
+            { ok: false, error: 'MFA is enabled but the secret is missing - recover from DB backup or reset', code: 'MFA_CONFIG_ERROR' },
+            { status: 500 },
+          );
+        }
+        if (!totp) {
+          return NextResponse.json(
+            { ok: false, error: 'Two-factor code required', code: 'MFA_REQUIRED' },
+            { status: 401 },
+          );
+        }
+        if (!verifyTotp(secret, totp)) {
+          logAudit({ category: 'SYSTEM', actor: 'unknown', action: 'MFA_FAILED', outcome: 'REJECTED' });
+          return NextResponse.json(
+            { ok: false, error: 'Invalid two-factor code', code: 'MFA_INVALID' },
+            { status: 401 },
+          );
+        }
       }
     }
 

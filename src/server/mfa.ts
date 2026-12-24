@@ -1,4 +1,5 @@
 import { getSetting, setSetting } from './db';
+import { clearRecoveryCodes } from './recovery-codes';
 
 export function getMfaEnabled(): boolean {
   return getSetting('mfa_enabled') === 'true';
@@ -29,4 +30,5 @@ export function disableMfa(): void {
   setSetting('mfa_enabled', 'false');
   setSetting('mfa_secret', '');
   setSetting('mfa_enabled_at', '');
+  clearRecoveryCodes();
 }

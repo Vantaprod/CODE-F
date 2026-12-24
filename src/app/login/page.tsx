@@ -8,7 +8,9 @@ export default function LoginPage() {
   const [step, setStep] = useState<'password' | 'mfa'>('password');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [mfaMode, setMfaMode] = useState<'totp' | 'recovery'>('totp');
   const [mfaCode, setMfaCode] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -46,17 +48,24 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
+      const payload = mfaMode === 'recovery'
+        ? { password, recoveryCode }
+        : { password, totp: mfaCode };
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password, totp: mfaCode }),
+        body: JSON.stringify(payload),
       });
       const body = await res.json();
       if (body.ok) {
         window.location.href = '/';
       } else {
         setError(body.error || 'Invalid code');
-        setMfaCode('');
+        if (mfaMode === 'recovery') {
+          setRecoveryCode('');
+        } else {
+          setMfaCode('');
+        }
       }
     } catch (err) {
       setError(String(err));
@@ -67,7 +76,9 @@ export default function LoginPage() {
 
   const backToPassword = () => {
     setStep('password');
+    setMfaMode('totp');
     setMfaCode('');
+    setRecoveryCode('');
     setError(null);
   };
 
@@ -155,24 +166,40 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="mt-5 cf-label">Two-factor authentication</div>
+          <div className="mt-5 cf-label">
+            {mfaMode === 'totp' ? 'Two-factor authentication' : 'Recovery code'}
+          </div>
           <p className="mt-1 text-2xs text-t2">
-            Enter the 6-digit code from your authenticator app.
+            {mfaMode === 'totp'
+              ? 'Enter the 6-digit code from your authenticator app.'
+              : 'Enter one of your single-use recovery codes.'}
           </p>
-          <input
-            type="text"
-            autoFocus
-            value={mfaCode}
-            onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            placeholder="000000"
-            maxLength={6}
-            autoComplete="one-time-code"
-            inputMode="numeric"
-            className="cf-focus mt-2 w-full border border-line bg-bg2 px-2 py-2 cf-num text-center text-lg text-t0 tracking-[0.5em] placeholder:text-t2"
-          />
+          {mfaMode === 'totp' ? (
+            <input
+              type="text"
+              autoFocus
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="000000"
+              maxLength={6}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              className="cf-focus mt-2 w-full border border-line bg-bg2 px-2 py-2 cf-num text-center text-lg text-t0 tracking-[0.5em] placeholder:text-t2"
+            />
+          ) : (
+            <input
+              type="text"
+              autoFocus
+              value={recoveryCode}
+              onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
+              placeholder="XXXX-XXXX"
+              autoComplete="off"
+              className="cf-focus mt-2 w-full border border-line bg-bg2 px-2 py-2 cf-num text-center text-sm text-t0 tracking-[0.2em] placeholder:text-t2"
+            />
+          )}
           <button
             type="submit"
-            disabled={busy || mfaCode.length !== 6}
+            disabled={busy || (mfaMode === 'totp' ? mfaCode.length !== 6 : recoveryCode.trim().length === 0)}
             className="cf-focus mt-3 w-full border border-accent bg-accent/10 px-2 py-2 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50"
           >
             {busy ? 'VERIFYING...' : 'VERIFY'}
@@ -180,6 +207,18 @@ export default function LoginPage() {
           {error ? (
             <div className="mt-2 border border-neg/50 bg-neg/10 px-2 py-1.5 text-2xs text-neg">{error}</div>
           ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              setMfaMode((m) => (m === 'totp' ? 'recovery' : 'totp'));
+              setError(null);
+              setMfaCode('');
+              setRecoveryCode('');
+            }}
+            className="cf-focus mt-2 block w-full text-left text-2xs text-accent hover:underline"
+          >
+            {mfaMode === 'totp' ? 'Use a recovery code' : 'Use authenticator code'}
+          </button>
           <button
             type="button"
             onClick={backToPassword}

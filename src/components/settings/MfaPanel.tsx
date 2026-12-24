@@ -6,6 +6,7 @@ import { cn, fmtTime } from '@/lib/format';
 
 type MfaStatus = { enabled: boolean; hasSecret: boolean; enabledAt: string | null };
 type MfaSetup = { secret: string; uri: string; qr: string };
+type RecoveryStatus = { total: number; remaining: number; generatedAt: string | null };
 
 export function MfaPanel() {
   const [status, setStatus] = useState<MfaStatus | null>(null);
@@ -16,12 +17,19 @@ export function MfaPanel() {
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [disablePassword, setDisablePassword] = useState('');
   const [showDisable, setShowDisable] = useState(false);
+  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus | null>(null);
+  const [newRecoveryCodes, setNewRecoveryCodes] = useState<string[] | null>(null);
 
   const load = async () => {
     try {
-      const res = await fetch('/api/auth/mfa/status', { cache: 'no-store' });
+      const [res, recRes] = await Promise.all([
+        fetch('/api/auth/mfa/status', { cache: 'no-store' }),
+        fetch('/api/auth/mfa/recovery-codes', { cache: 'no-store' }),
+      ]);
       const body = await res.json();
+      const recBody = await recRes.json();
       if (body.ok && body.data) setStatus(body.data as MfaStatus);
+      if (recBody.ok && recBody.data) setRecoveryStatus(recBody.data as RecoveryStatus);
     } catch {}
     finally { setLoading(false); }
   };
@@ -92,10 +100,32 @@ export function MfaPanel() {
     } finally { setBusy(null); }
   };
 
+  const generateRecoveryCodes = async () => {
+    setBusy('recovery');
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/auth/mfa/recovery-codes', { method: 'POST' });
+      const body = await res.json();
+      if (body.ok && body.data) {
+        setNewRecoveryCodes(body.data.codes as string[]);
+        setRecoveryStatus({
+          total: body.data.total,
+          remaining: body.data.remaining,
+          generatedAt: body.data.generatedAt,
+        });
+        setFeedback({ ok: true, message: 'New recovery codes generated. Save them now - they will not be shown again.' });
+      } else {
+        setFeedback({ ok: false, message: body.error || 'Failed to generate recovery codes' });
+      }
+    } catch (e) {
+      setFeedback({ ok: false, message: String(e) });
+    } finally { setBusy(null); }
+  };
+
   return (
     <Panel
       title="Two-factor authentication"
-      subtitle={status?.enabled ? `Enabled${status.enabledAt ? ' · ' + fmtTime(status.enabledAt) : ''}` : 'Not enabled'}
+      subtitle={status?.enabled ? `Enabled${status.enabledAt ? ' - ' + fmtTime(status.enabledAt) : ''}` : 'Not enabled'}
       right={
         status?.enabled
           ? <Badge tone="pos">ENABLED</Badge>
@@ -110,7 +140,7 @@ export function MfaPanel() {
       ) : null}
 
       {loading ? (
-        <div className="py-4 text-center text-xs text-t2">Loading…</div>
+        <div className="py-4 text-center text-xs text-t2">Loading...</div>
       ) : status?.enabled ? (
         <div className="space-y-2 text-xs">
           <p className="text-t1">
@@ -142,7 +172,7 @@ export function MfaPanel() {
                   disabled={busy === 'disable' || disablePassword.length === 0}
                   className="cf-focus border border-neg/60 bg-neg/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-neg hover:bg-neg/20 disabled:opacity-40"
                 >
-                  {busy === 'disable' ? 'DISABLING…' : 'CONFIRM DISABLE'}
+                  {busy === 'disable' ? 'DISABLING...' : 'CONFIRM DISABLE'}
                 </button>
                 <button
                   type="button"
@@ -154,6 +184,44 @@ export function MfaPanel() {
               </div>
             </form>
           )}
+
+          <div className="mt-3 border-t border-line pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="cf-label">Recovery codes</div>
+                <div className="mt-0.5 text-2xs text-t2">
+                  {recoveryStatus && recoveryStatus.total > 0
+                    ? recoveryStatus.remaining + ' of ' + recoveryStatus.total + ' remaining'
+                    : 'None generated'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy === 'recovery'}
+                onClick={generateRecoveryCodes}
+                className="cf-focus border border-accent/60 bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-40"
+              >
+                {busy === 'recovery' ? 'GENERATING...' : recoveryStatus && recoveryStatus.total > 0 ? 'REGENERATE' : 'GENERATE CODES'}
+              </button>
+            </div>
+            {newRecoveryCodes ? (
+              <div className="mt-2 border border-warn/60 bg-warn/10 p-2">
+                <div className="cf-label mb-1 text-warn">Save these codes now - shown once</div>
+                <div className="grid grid-cols-2 gap-1 cf-num text-xs text-t0">
+                  {newRecoveryCodes.map((c, i) => (
+                    <div key={i} className="border border-line bg-bg2 px-2 py-0.5 text-center">{c}</div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNewRecoveryCodes(null)}
+                  className="cf-focus mt-2 border border-line px-2 py-1 text-2xs text-t1 hover:text-t0"
+                >
+                  I HAVE SAVED THESE CODES
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : setup ? (
         <div className="space-y-3">
@@ -189,7 +257,7 @@ export function MfaPanel() {
               disabled={busy === 'verify' || code.length !== 6}
               className="cf-focus border border-accent bg-accent/10 px-3 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-40"
             >
-              {busy === 'verify' ? 'VERIFYING…' : 'VERIFY & ENABLE'}
+              {busy === 'verify' ? 'VERIFYING...' : 'VERIFY & ENABLE'}
             </button>
           </form>
           <button
@@ -212,7 +280,7 @@ export function MfaPanel() {
             onClick={startSetup}
             className="cf-focus border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50"
           >
-            {busy === 'setup' ? 'GENERATING…' : 'ENABLE MFA'}
+            {busy === 'setup' ? 'GENERATING...' : 'ENABLE MFA'}
           </button>
         </div>
       )}
