@@ -132,3 +132,61 @@ export function resolveActorUserId(actor: string): string | null | undefined {
   if (!u || u.disabled_at) return undefined;
   return u.id;
 }
+
+/* ---------------- Phase 6P: lockout + password ---------------- */
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
+
+export function isUserLocked(username: string): { locked: boolean; retryAfterSec: number } {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT locked_until FROM users WHERE username = ?')
+    .get(username) as { locked_until: string | null } | undefined;
+  if (!row?.locked_until) return { locked: false, retryAfterSec: 0 };
+  const until = new Date(row.locked_until).getTime();
+  const now = Date.now();
+  if (until <= now) {
+    // expired lock — clear lazily
+    try {
+      db.prepare('UPDATE users SET locked_until = NULL, failed_login_attempts = 0 WHERE username = ?').run(username);
+    } catch {}
+    return { locked: false, retryAfterSec: 0 };
+  }
+  return { locked: true, retryAfterSec: Math.ceil((until - now) / 1000) };
+}
+
+export function recordFailedLogin(username: string): { locked: boolean; attempts: number; lockedUntil: string | null } {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT failed_login_attempts FROM users WHERE username = ?')
+    .get(username) as { failed_login_attempts: number } | undefined;
+  const attempts = Number(row?.failed_login_attempts ?? 0) + 1;
+  const now = new Date();
+  if (attempts >= MAX_FAILED_ATTEMPTS) {
+    const until = new Date(now.getTime() + LOCK_MINUTES * 60_000).toISOString();
+    db.prepare('UPDATE users SET failed_login_attempts = ?, locked_until = ?, updated_at = ? WHERE username = ?')
+      .run(attempts, until, now.toISOString(), username);
+    return { locked: true, attempts, lockedUntil: until };
+  }
+  db.prepare('UPDATE users SET failed_login_attempts = ?, updated_at = ? WHERE username = ?')
+    .run(attempts, now.toISOString(), username);
+  return { locked: false, attempts, lockedUntil: null };
+}
+
+export function resetFailedLogin(userId: string): void {
+  try {
+    const db = getDb();
+    db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?')
+      .run(new Date().toISOString(), userId);
+  } catch {}
+}
+
+export function updateUserPassword(userId: string, newPassword: string): boolean {
+  const db = getDb();
+  const hash = bcrypt.hashSync(newPassword, 10);
+  const res = db
+    .prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+    .run(hash, new Date().toISOString(), userId) as { changes: number | bigint };
+  return Number(res.changes) === 1;
+}

@@ -6,6 +6,7 @@ import { useLive } from '@/lib/use-live';
 import { Select } from '@/components/ui/Select';
 import { MfaPanel } from '@/components/settings/MfaPanel';
 import { UsersPanel } from '@/components/settings/UsersPanel';
+import { ChangePasswordPanel } from '@/components/settings/ChangePasswordPanel';
 import { INSTRUMENTS, INSTRUMENT_BY_SYMBOL } from '@/lib/instruments';
 import { cn, fmtTime } from '@/lib/format';
 
@@ -206,6 +207,8 @@ export default function SettingsPage() {
       </Panel>
 
       <MfaPanel />
+
+      <ChangePasswordPanel />
 
       <UsersPanel />
 

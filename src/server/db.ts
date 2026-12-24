@@ -193,7 +193,7 @@ function initSchema(db: DatabaseSync) {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('trading_mode', 'observe', ?)`).run(now);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('kill_switch_state', 'ARMED', ?)`).run(now);
 
-  // Phase 6C ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â sessions table for revocation tracking
+  // Phase 6C ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â sessions table for revocation tracking
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -318,6 +318,10 @@ function initSchema(db: DatabaseSync) {
   try { db.exec('ALTER TABLE users ADD COLUMN mfa_enabled_at TEXT'); } catch {}
   try { db.exec('ALTER TABLE mfa_recovery_codes ADD COLUMN user_id TEXT'); } catch {}
   try { db.exec('CREATE INDEX IF NOT EXISTS idx_recovery_user ON mfa_recovery_codes(user_id, used_at)'); } catch {}
+
+  // Phase 6P: login lockout
+  try { db.exec('ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0'); } catch {}
+  try { db.exec('ALTER TABLE users ADD COLUMN locked_until TEXT'); } catch {}
 }
 
 export function getSetting(key: string): string | null {
