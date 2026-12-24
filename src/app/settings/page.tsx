@@ -5,6 +5,7 @@ import { Panel, Badge, SectionHeader, EmptyState } from '@/components/ui/primiti
 import { useLive } from '@/lib/use-live';
 import { Select } from '@/components/ui/Select';
 import { MfaPanel } from '@/components/settings/MfaPanel';
+import { UsersPanel } from '@/components/settings/UsersPanel';
 import { INSTRUMENTS, INSTRUMENT_BY_SYMBOL } from '@/lib/instruments';
 import { cn, fmtTime } from '@/lib/format';
 
@@ -170,13 +171,13 @@ export default function SettingsPage() {
     <div className="space-y-3">
       <SectionHeader
         title="Settings"
-        description="Authentication, MFA, sessions, API keys, account connections, permissions, audit logs, trading authorisation, notification preferences, theme and workspace customisation. Theme and client-side preferences are functional. Auth and permissions require backend services. The audit log reads from SQLite."
+        description="Authentication, MFA, sessions, API keys, account connections, permissions, audit logs, trading authorisation, notification preferences, theme and workspace customisation. Theme and client-side preferences are functional. Auth, MFA, sessions, permissions, and audit log are enforced server-side."
       />
 
-      <div className="border border-warn/50 bg-warn/10 px-3 py-2 text-xs text-warn">
-        <div className="font-semibold">AUTHENTICATION AND AUTHORISATION SERVICES NOT DEPLOYED</div>
+      <div className="border border-accent/50 bg-accent/10 px-3 py-2 text-xs text-accent">
+        <div className="font-semibold">AUTHENTICATION AND AUTHORISATION ACTIVE</div>
         <div className="mt-0.5 text-t1">
-          No user authentication, MFA, session management, API key vault, or permission enforcement exists in this phase. All secrets are managed server-side when deployed. Exchange and broker secrets are never exposed in frontend code.
+          User authentication (username + password), TOTP MFA with recovery codes, session management, role-based permissions (viewer / trader / risk_officer / admin), and audit logging are enforced server-side. API key management and broker credential vaults are not deployed. Exchange and broker secrets are never exposed in frontend code.
         </div>
       </div>
 
@@ -205,6 +206,8 @@ export default function SettingsPage() {
       </Panel>
 
       <MfaPanel />
+
+      <UsersPanel />
 
       <Panel title="Server-side secret presence" subtitle="Presence check only. No env value is ever returned to the browser." density="tight">
         {status.loading && !status.data ? (

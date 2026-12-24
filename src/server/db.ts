@@ -193,7 +193,7 @@ function initSchema(db: DatabaseSync) {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('trading_mode', 'observe', ?)`).run(now);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('kill_switch_state', 'ARMED', ?)`).run(now);
 
-  // Phase 6C Ã¢â‚¬â€ sessions table for revocation tracking
+  // Phase 6C ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â sessions table for revocation tracking
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -295,6 +295,21 @@ function initSchema(db: DatabaseSync) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_recovery_unused ON mfa_recovery_codes(used_at);
+  `);
+
+  // Phase 6M: multi-user auth
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'viewer',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      disabled_at TEXT,
+      last_login_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
   `);
 }
 

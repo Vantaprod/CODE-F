@@ -2,13 +2,19 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { NextRequest, NextResponse } from 'next/server';
 import { createSession, isSessionActive, touchSession } from './sessions';
+import { countUsers, findUserByUsername, type Role } from './users';
 
 const COOKIE_NAME = 'codef.sid';
 const SESSION_TTL_SEC = 7 * 24 * 60 * 60;
 const SIGN_KEY = 'codef-session-v1';
 
 export function isAuthRequired(): boolean {
-  return (process.env.CODEF_AUTH_PASSWORD_HASH || '').trim().length > 0;
+  if ((process.env.CODEF_AUTH_PASSWORD_HASH || '').trim().length > 0) return true;
+  try {
+    return countUsers() > 0;
+  } catch {
+    return false;
+  }
 }
 
 function getSessionSecret(): string {
@@ -20,8 +26,8 @@ function sign(payload: string): string {
   return crypto.createHmac('sha256', getSessionSecret()).update(payload).digest('hex');
 }
 
-export function createSessionToken(opts?: { user_agent?: string | null; ip?: string | null }): string {
-  const user = 'local-user';
+export function createSessionToken(opts?: { username?: string; user_agent?: string | null; ip?: string | null }): string {
+  const user = opts?.username ?? 'local-user';
   const exp = Date.now() + SESSION_TTL_SEC * 1000;
   const { id: jti } = createSession({
     user,
@@ -106,8 +112,54 @@ export function requireAuth(req: NextRequest): AuthResult {
       ),
     };
   }
+  // Phase 6M: a named user must still exist and not be disabled
+  if (check.user !== 'local-user') {
+    const u = findUserByUsername(check.user);
+    if (!u || u.disabled_at) {
+      return {
+        ok: false,
+        error: NextResponse.json(
+          { ok: false, error: 'Session invalid - user disabled or removed', code: 'AUTH_DISABLED' },
+          { status: 401 },
+        ),
+      };
+    }
+  }
   touchSession(check.jti);
   return { ok: true, actor: check.user, jti: check.jti };
+}
+
+export type RoleAuthResult =
+  | { ok: true; actor: string; jti: string | null; role: Role }
+  | { ok: false; error: NextResponse };
+
+export function requireRole(req: NextRequest, allowed: Role[]): RoleAuthResult {
+  const auth = requireAuth(req);
+  if (!auth.ok) return auth;
+  let role: Role = 'admin';
+  if (auth.actor !== 'local-user') {
+    const u = findUserByUsername(auth.actor);
+    if (!u || u.disabled_at) {
+      return {
+        ok: false,
+        error: NextResponse.json(
+          { ok: false, error: 'Session invalid - user disabled or removed', code: 'AUTH_DISABLED' },
+          { status: 401 },
+        ),
+      };
+    }
+    role = u.role;
+  }
+  if (!allowed.includes(role)) {
+    return {
+      ok: false,
+      error: NextResponse.json(
+        { ok: false, error: 'Insufficient role - requires ' + allowed.join(' or ') },
+        { status: 403 },
+      ),
+    };
+  }
+  return { ok: true, actor: auth.actor, jti: auth.jti, role };
 }
 
 export const AUTH_COOKIE_NAME = COOKIE_NAME;

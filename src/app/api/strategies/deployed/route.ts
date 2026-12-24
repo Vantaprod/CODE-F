@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/server/auth';
+import { requireAuth, requireRole } from '@/server/auth';
 import { logAudit } from '@/server/audit';
 import { listDeployments, createDeployment } from '@/server/strategy-runner';
 import type { StrategyType, BacktestParams } from '@/lib/backtest';
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = requireRole(req, ['trader', 'admin']);
   if (!auth.ok) return auth.error;
   try {
     const body = await req.json();

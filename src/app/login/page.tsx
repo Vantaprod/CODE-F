@@ -6,6 +6,7 @@ import { SystemHud } from '@/components/ui/SystemHud';
 
 export default function LoginPage() {
   const [step, setStep] = useState<'password' | 'mfa'>('password');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [mfaMode, setMfaMode] = useState<'totp' | 'recovery'>('totp');
@@ -22,7 +23,7 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ username, password }),
       });
       const body = await res.json();
       if (body.ok) {
@@ -49,8 +50,8 @@ export default function LoginPage() {
     setError(null);
     try {
       const payload = mfaMode === 'recovery'
-        ? { password, recoveryCode }
-        : { password, totp: mfaCode };
+        ? { username, password, recoveryCode }
+        : { username, password, totp: mfaCode };
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -102,10 +103,20 @@ export default function LoginPage() {
           </div>
 
           <div className="mt-5 cf-label">Sign in</div>
+          <div className="mt-1">
+            <input
+              type="text"
+              autoFocus
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Username"
+              autoComplete="username"
+              className="cf-focus w-full border border-line bg-bg2 px-2 py-1.5 text-sm text-t0 placeholder:text-t2"
+            />
+          </div>
           <div className="relative mt-1">
             <input
               type={showPassword ? 'text' : 'password'}
-              autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
@@ -146,8 +157,8 @@ export default function LoginPage() {
 
           <div className="mt-4 border-t border-line pt-3 text-2xs text-t2">
             <p>
-              Authentication is enabled when <span className="cf-num">CODEF_AUTH_PASSWORD_HASH</span> is set in{' '}
-              <span className="cf-num">.env.local</span>. Leave it empty and the app runs open (dev mode).
+              Enter your username + password if users exist (Settings -&gt; Users). In single-user mode
+              (<span className="cf-num">CODEF_AUTH_PASSWORD_HASH</span> only, no users), leave username blank.
             </p>
           </div>
         </form>
