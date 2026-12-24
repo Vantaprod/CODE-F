@@ -14,6 +14,8 @@ type Deployment = {
   strategy_type: string;
   params_json: string;
   size_usd: number;
+  stop_loss_pct: number;
+  take_profit_pct: number;
   status: string;
   deployed_at: string;
   last_evaluated_at: string | null;
@@ -104,6 +106,7 @@ export function DeployedPanel() {
                 <th className="cf-label px-2 py-1.5 text-left">Symbol</th>
                 <th className="cf-label px-2 py-1.5 text-left">State</th>
                 <th className="cf-label px-2 py-1.5 text-left">Signal</th>
+                <th className="cf-label px-2 py-1.5 text-left">Risk</th>
                 <th className="cf-label px-2 py-1.5 text-right">Evals</th>
                 <th className="cf-label px-2 py-1.5 text-right">Orders</th>
                 <th className="cf-label px-2 py-1.5 text-right">Rejects</th>
@@ -125,6 +128,11 @@ export function DeployedPanel() {
                         {d.last_signal}
                       </Badge>
                     ) : <span className="text-t2 text-2xs">—</span>}
+                  </td>
+                  <td className="px-2 py-1 cf-num text-2xs text-t1 whitespace-nowrap" title="size · stop-loss / take-profit">
+                    ${Math.round(d.size_usd)}
+                    {d.stop_loss_pct > 0 ? <span className="text-neg"> S{d.stop_loss_pct}%</span> : null}
+                    {d.take_profit_pct > 0 ? <span className="text-pos"> T{d.take_profit_pct}%</span> : null}
                   </td>
                   <td className="px-2 py-1 cf-num text-right text-t1">{d.eval_count}</td>
                   <td className="px-2 py-1 cf-num text-right text-t1">{d.order_count}</td>

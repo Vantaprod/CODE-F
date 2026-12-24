@@ -26,6 +26,21 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
+    const sym = String(symbol).toUpperCase();
+    const existing = listDeployments().find(
+      (d) => d.symbol.toUpperCase() === sym && d.status !== 'undeployed',
+    );
+    if (existing) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            'Symbol ' + sym + ' already has a ' + existing.status + ' deployment (' + existing.name + '). UNDEPLOY it first.',
+        },
+        { status: 409 },
+      );
+    }
+
     const deployment = createDeployment({
       libraryId: String(libraryId),
       name: String(name),
