@@ -17,6 +17,8 @@ export type DeployedRow = {
   size_usd: number;
   stop_loss_pct: number;
   take_profit_pct: number;
+  trailing_stop_pct: number;
+  trailing_peak_price: number | null;
   backtest_stats_json: string | null;
   status: string;
   created_at: string;
@@ -182,7 +184,7 @@ function insertSignal(
       summary,
     );
   } catch {
-    // Signal logging is non-fatal â€” evaluation continues even if the log write fails
+    // Signal logging is non-fatal ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â evaluation continues even if the log write fails
   }
 }
 
@@ -196,10 +198,10 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   const db = getDb();
   const now = new Date().toISOString();
 
-  // Mode gate â€” PAPER only
+  // Mode gate ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â PAPER only
   const mode = getSetting('trading_mode') ?? 'observe';
   if (mode !== 'paper') {
-    const summary = 'Mode is ' + mode + ' â€” skipping evaluation (PAPER only)';
+    const summary = 'Mode is ' + mode + ' ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping evaluation (PAPER only)';
     updateDeployment(db, dep.id, { last_evaluated_at: now, last_signal: 'HOLD', last_eval_summary: summary });
     return { signal: 0, action: 'HOLD', summary };
   }
@@ -207,7 +209,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   // Kill switch gate
   const killSwitch = getSetting('kill_switch_state') ?? 'ARMED';
   if (killSwitch === 'TRIGGERED') {
-    const summary = 'Kill switch is TRIGGERED â€” skipping evaluation';
+    const summary = 'Kill switch is TRIGGERED ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping evaluation';
     updateDeployment(db, dep.id, { last_evaluated_at: now, last_signal: 'HOLD', last_eval_summary: summary });
     return { signal: 0, action: 'HOLD', summary };
   }
@@ -232,7 +234,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   const lows = candles.map((c) => c.l);
   const lastPrice = closes[closes.length - 1];
 
-  // Position state (shared across deployments on same symbol â€” see docs note)
+  // Position state (shared across deployments on same symbol ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see docs note)
   const posRow = db.prepare('SELECT qty, avg_price FROM positions WHERE account_id = ? AND symbol = ?')
     .get('paper-1', dep.symbol) as { qty: number; avg_price: number } | undefined;
   const currentPosition = posRow?.qty ?? 0;
@@ -242,16 +244,42 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
 
   const stopPct = Number(dep.stop_loss_pct ?? 0);
   const takePct = Number(dep.take_profit_pct ?? 0);
+  const trailingPct = Number(dep.trailing_stop_pct ?? 0);
 
-  if (currentPosition !== 0 && avgPrice > 0 && (stopPct > 0 || takePct > 0)) {
+  // Phase 6K: trailing peak tracking â€” update on every eval, reset when flat
+  let effectivePeak = dep.trailing_peak_price ?? 0;
+  if (currentPosition !== 0 && trailingPct > 0) {
+    const isLongP = currentPosition > 0;
+    let newPeak: number;
+    if (effectivePeak === 0) {
+      newPeak = isLongP ? Math.max(avgPrice, lastPrice) : Math.min(avgPrice, lastPrice);
+    } else {
+      newPeak = isLongP ? Math.max(effectivePeak, lastPrice) : Math.min(effectivePeak, lastPrice);
+    }
+    if (newPeak !== effectivePeak) {
+      db.prepare('UPDATE deployed_strategies SET trailing_peak_price = ? WHERE id = ?').run(newPeak, dep.id);
+      effectivePeak = newPeak;
+    }
+  } else if (currentPosition === 0 && effectivePeak > 0) {
+    db.prepare('UPDATE deployed_strategies SET trailing_peak_price = NULL WHERE id = ?').run(dep.id);
+    effectivePeak = 0;
+  }
+  if (currentPosition !== 0 && avgPrice > 0 && (stopPct > 0 || takePct > 0 || trailingPct > 0)) {
     const isLong = currentPosition > 0;
     const currentPct = isLong
       ? ((lastPrice - avgPrice) / avgPrice) * 100
       : ((avgPrice - lastPrice) / avgPrice) * 100;
 
-    let spTpAction: 'STOP_LOSS' | 'TAKE_PROFIT' | null = null;
+    let spTpAction: 'STOP_LOSS' | 'TAKE_PROFIT' | 'TRAILING_STOP' | null = null;
+    let trailDist = 0;
     if (stopPct > 0 && currentPct <= -stopPct) spTpAction = 'STOP_LOSS';
     else if (takePct > 0 && currentPct >= takePct) spTpAction = 'TAKE_PROFIT';
+    else if (trailingPct > 0 && effectivePeak > 0) {
+      trailDist = isLong
+        ? ((effectivePeak - lastPrice) / effectivePeak) * 100
+        : ((lastPrice - effectivePeak) / effectivePeak) * 100;
+      if (trailDist >= trailingPct) spTpAction = 'TRAILING_STOP';
+    }
 
     if (spTpAction) {
       const closeSide: 'BUY' | 'SELL' = isLong ? 'SELL' : 'BUY';
@@ -269,8 +297,9 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
       });
 
       if (result.ok) {
-        const summary =
-          spTpAction + ' triggered (' + currentPct.toFixed(2) + '%) â€” ' +
+        const summary = spTpAction === 'TRAILING_STOP'
+          ? 'TRAILING_STOP triggered (peak ' + effectivePeak.toFixed(2) + ', retraced ' + trailDist.toFixed(2) + '%) - ' + closeSide + ' ' + closeQty + ' ' + dep.symbol + ' accepted'
+          : spTpAction + ' triggered (' + currentPct.toFixed(2) + '%) - ' +
           closeSide + ' ' + closeQty + ' ' + dep.symbol + ' accepted';
         updateDeployment(db, dep.id, {
           last_evaluated_at: now,
@@ -287,19 +316,21 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
         logAudit({
           category: 'STRATEGY',
           actor,
-          action: spTpAction === 'STOP_LOSS' ? 'STRATEGY_STOP_LOSS' : 'STRATEGY_TAKE_PROFIT',
+          action: spTpAction === 'STOP_LOSS' ? 'STRATEGY_STOP_LOSS' : spTpAction === 'TAKE_PROFIT' ? 'STRATEGY_TAKE_PROFIT' : 'STRATEGY_TRAILING_STOP',
           target: clientOrderId,
           detail: {
             deploymentId: dep.id,
             symbol: dep.symbol,
             currentPct: currentPct.toFixed(2),
+            peakPrice: effectivePeak > 0 ? effectivePeak.toFixed(2) : null,
+            trailDistancePct: trailDist > 0 ? trailDist.toFixed(2) : null,
             trigger: spTpAction,
           },
           outcome: 'OK',
         });
 
         // Auto-pause on stop-loss so the strategy does not immediately re-enter
-        if (spTpAction === 'STOP_LOSS') {
+        if (spTpAction === 'STOP_LOSS' || spTpAction === 'TRAILING_STOP') {
           db.prepare('UPDATE deployed_strategies SET status = ?, paused_at = ? WHERE id = ?')
             .run('paused', now, dep.id);
           logAudit({
@@ -307,7 +338,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
             actor: 'system',
             action: 'STRATEGY_AUTO_PAUSED',
             target: dep.id.slice(0, 8),
-            detail: { reason: 'stop-loss triggered â€” review and resume manually' },
+            detail: { reason: spTpAction === 'TRAILING_STOP' ? 'trailing stop triggered' : 'stop-loss triggered' },
             outcome: 'OK',
           });
         }
@@ -384,7 +415,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
 
   const roundedQty = Number(orderQty.toFixed(6));
   if (roundedQty <= 0) {
-    const summary = 'Computed qty is zero â€” skipping';
+    const summary = 'Computed qty is zero ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping';
     updateDeployment(db, dep.id, { last_evaluated_at: now, last_signal: signalLabel, last_eval_summary: summary });
     return { signal, action: 'HOLD', summary };
   }
@@ -501,13 +532,14 @@ export function createDeployment(input: {
   sizeUsd?: number;
   stopLossPct?: number;
   takeProfitPct?: number;
+  trailingStopPct?: number;
   backtestStats?: Record<string, unknown> | null;
 }): DeployedRow {
   const db = getDb();
   const now = new Date().toISOString();
   const id = 'dep-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
   db.prepare(
-    'INSERT INTO deployed_strategies (id, library_id, name, symbol, tf, strategy_type, params_json, size_usd, stop_loss_pct, take_profit_pct, backtest_stats_json, status, created_at, deployed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO deployed_strategies (id, library_id, name, symbol, tf, strategy_type, params_json, size_usd, stop_loss_pct, take_profit_pct, trailing_stop_pct, backtest_stats_json, status, created_at, deployed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(
     id,
     input.libraryId,
@@ -519,6 +551,7 @@ export function createDeployment(input: {
     input.sizeUsd ?? 1000,
     input.stopLossPct ?? 0,
     input.takeProfitPct ?? 0,
+    input.trailingStopPct ?? 0,
     input.backtestStats ? JSON.stringify(input.backtestStats) : null,
     'active',
     now,

@@ -193,7 +193,7 @@ function initSchema(db: DatabaseSync) {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('trading_mode', 'observe', ?)`).run(now);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('kill_switch_state', 'ARMED', ?)`).run(now);
 
-  // Phase 6C — sessions table for revocation tracking
+  // Phase 6C Ã¢â‚¬â€ sessions table for revocation tracking
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -263,26 +263,9 @@ function initSchema(db: DatabaseSync) {
   try { db.exec('ALTER TABLE deployed_strategies ADD COLUMN stop_loss_pct REAL DEFAULT 0'); } catch {}
   try { db.exec('ALTER TABLE deployed_strategies ADD COLUMN take_profit_pct REAL DEFAULT 0'); } catch {}
   try { db.exec('ALTER TABLE deployed_strategies ADD COLUMN backtest_stats_json TEXT'); } catch {}
-
-  // Phase 6I: strategy signal history
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS strategy_signals (
-      id TEXT PRIMARY KEY,
-      deployment_id TEXT NOT NULL,
-      symbol TEXT NOT NULL,
-      tf TEXT NOT NULL,
-      strategy_type TEXT NOT NULL,
-      signal TEXT NOT NULL,
-      price REAL,
-      at TEXT NOT NULL,
-      order_id TEXT,
-      order_status TEXT,
-      summary TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_signals_dep_at ON strategy_signals(deployment_id, at DESC);
-    CREATE INDEX IF NOT EXISTS idx_signals_at ON strategy_signals(at DESC);
-  `);
-  try { db.exec('ALTER TABLE deployed_strategies ADD COLUMN backtest_stats_json TEXT'); } catch {}
+  // Phase 6K: trailing stop-loss
+  try { db.exec('ALTER TABLE deployed_strategies ADD COLUMN trailing_stop_pct REAL DEFAULT 0'); } catch {}
+  try { db.exec('ALTER TABLE deployed_strategies ADD COLUMN trailing_peak_price REAL'); } catch {}
 
   // Phase 6I: strategy signal history
   db.exec(`

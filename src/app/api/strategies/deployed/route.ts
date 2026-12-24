@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.error;
   try {
     const body = await req.json();
-    const { libraryId, name, symbol, tf, strategyType, params, sizeUsd, stopLossPct, takeProfitPct, backtestStats } = body;
+    const { libraryId, name, symbol, tf, strategyType, params, sizeUsd, stopLossPct, takeProfitPct, trailingStopPct, backtestStats } = body;
     if (!libraryId || !name || !symbol || !tf || !strategyType) {
       return NextResponse.json(
         { ok: false, error: 'libraryId, name, symbol, tf, strategyType required' },
@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
       sizeUsd: typeof sizeUsd === 'number' ? sizeUsd : 1000,
       stopLossPct: typeof stopLossPct === 'number' ? stopLossPct : 0,
       takeProfitPct: typeof takeProfitPct === 'number' ? takeProfitPct : 0,
+      trailingStopPct: typeof trailingStopPct === 'number' ? trailingStopPct : 0,
       backtestStats: backtestStats && typeof backtestStats === 'object' ? backtestStats : null,
     });
     logAudit({
@@ -66,6 +67,7 @@ export async function POST(req: NextRequest) {
         sizeUsd: deployment.size_usd,
         stopLossPct: deployment.stop_loss_pct,
         takeProfitPct: deployment.take_profit_pct,
+        trailingStopPct: deployment.trailing_stop_pct,
         backtestStatsJson: deployment.backtest_stats_json,
       },
       outcome: 'OK',

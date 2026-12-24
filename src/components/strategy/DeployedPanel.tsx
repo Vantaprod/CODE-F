@@ -16,6 +16,7 @@ type Deployment = {
   size_usd: number;
   stop_loss_pct: number;
   take_profit_pct: number;
+  trailing_stop_pct: number;
   status: string;
   deployed_at: string;
   last_evaluated_at: string | null;
@@ -129,10 +130,11 @@ export function DeployedPanel() {
                       </Badge>
                     ) : <span className="text-t2 text-2xs">—</span>}
                   </td>
-                  <td className="px-2 py-1 cf-num text-2xs text-t1 whitespace-nowrap" title="size · stop-loss / take-profit">
+                  <td className="px-2 py-1 cf-num text-2xs text-t1 whitespace-nowrap" title="size · S=stop-loss T=take-profit TS=trailing-stop">
                     ${Math.round(d.size_usd)}
                     {d.stop_loss_pct > 0 ? <span className="text-neg"> S{d.stop_loss_pct}%</span> : null}
                     {d.take_profit_pct > 0 ? <span className="text-pos"> T{d.take_profit_pct}%</span> : null}
+                    {d.trailing_stop_pct > 0 ? <span className="text-warn"> TS{d.trailing_stop_pct}%</span> : null}
                   </td>
                   <td className="px-2 py-1 cf-num text-right text-t1">{d.eval_count}</td>
                   <td className="px-2 py-1 cf-num text-right text-t1">{d.order_count}</td>

@@ -27,6 +27,8 @@ type DeploymentStats = {
   size_usd: number;
   stop_loss_pct: number;
   take_profit_pct: number;
+  trailing_stop_pct: number;
+  trailing_peak_price: number | null;
   eval_count: number;
   signal_count: number;
   order_count: number;
@@ -92,7 +94,7 @@ export function SignalHistoryModal({
               {deployment?.name ?? deploymentId}
               {deployment ? (
                 <span className="ml-2 text-2xs text-t2">
-                  {deployment.symbol} · {deployment.tf} · {deployment.strategy_type}
+                  {deployment.symbol} Â· {deployment.tf} Â· {deployment.strategy_type}
                 </span>
               ) : null}
             </div>
@@ -129,7 +131,7 @@ export function SignalHistoryModal({
                   ) : null}
                 </div>
               ) : (
-                <div className="text-2xs text-t2">Not available — deploy with backtest stats to enable comparison</div>
+                <div className="text-2xs text-t2">Not available â€” deploy with backtest stats to enable comparison</div>
               )}
             </div>
 
@@ -143,9 +145,12 @@ export function SignalHistoryModal({
                   <div><span className="text-t2">Rejects </span><span className="cf-num text-neg">{deployment.rejection_count}</span></div>
                   <div><span className="text-t2">Size </span><span className="cf-num text-t0">${deployment.size_usd}</span></div>
                   <div><span className="text-t2">Stops </span><span className="cf-num text-t0">{deployment.stop_loss_pct}% / {deployment.take_profit_pct}%</span></div>
+                  {deployment.trailing_stop_pct > 0 ? (
+                    <div className="col-span-2"><span className="text-t2">Trailing </span><span className="cf-num text-t0">{deployment.trailing_stop_pct}%</span>{deployment.trailing_peak_price ? <span className="cf-num text-t2"> Â· peak {deployment.trailing_peak_price.toFixed(2)}</span> : null}</div>
+                  ) : null}
                 </div>
               ) : (
-                <div className="text-2xs text-t2">Loading…</div>
+                <div className="text-2xs text-t2">Loadingâ€¦</div>
               )}
             </div>
           </div>
@@ -153,7 +158,7 @@ export function SignalHistoryModal({
           <div className="border border-line">
             <div className="max-h-[400px] overflow-auto">
               {loading ? (
-                <div className="py-4 text-center text-xs text-t2">Loading signals…</div>
+                <div className="py-4 text-center text-xs text-t2">Loading signalsâ€¦</div>
               ) : signals.length === 0 ? (
                 <div className="py-4 text-center text-xs text-t2">
                   No signals logged yet. Signals appear on the next 60s evaluation.
@@ -179,6 +184,7 @@ export function SignalHistoryModal({
                               s.signal === 'BUY' ? 'pos'
                               : s.signal === 'SELL' ? 'neg'
                               : s.signal === 'STOP_LOSS' ? 'warn'
+                                                            : s.signal === 'TRAILING_STOP' ? 'warn'
                               : s.signal === 'TAKE_PROFIT' ? 'pos'
                               : 'muted'
                             }
@@ -187,11 +193,11 @@ export function SignalHistoryModal({
                           </Badge>
                         </td>
                         <td className="cf-num px-2 py-1 text-right text-t1">
-                          {s.price != null ? s.price.toFixed(2) : '—'}
+                          {s.price != null ? s.price.toFixed(2) : 'â€”'}
                         </td>
-                        <td className="cf-num px-2 py-1 text-2xs text-t2">{s.order_status ?? '—'}</td>
+                        <td className="cf-num px-2 py-1 text-2xs text-t2">{s.order_status ?? 'â€”'}</td>
                         <td className="max-w-[300px] truncate px-2 py-1 text-2xs text-t2" title={s.summary ?? ''}>
-                          {s.summary ?? '—'}
+                          {s.summary ?? 'â€”'}
                         </td>
                       </tr>
                     ))}

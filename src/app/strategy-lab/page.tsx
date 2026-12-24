@@ -140,6 +140,7 @@ export default function StrategyLabPage() {
   const [deploySize, setDeploySize] = useState(1000);
   const [deployStopPct, setDeployStopPct] = useState(3);
   const [deployTakePct, setDeployTakePct] = useState(8);
+  const [deployTrailPct, setDeployTrailPct] = useState(5);
 
   const deployStrategy = async (s: SavedStrategy) => {
     setDeployFeedback(null);
@@ -157,6 +158,7 @@ export default function StrategyLabPage() {
           sizeUsd: deploySize,
           stopLossPct: deployStopPct,
           takeProfitPct: deployTakePct,
+          trailingStopPct: deployTrailPct,
           backtestStats: (s as unknown as Record<string, unknown>).stats
             ?? (s as unknown as Record<string, unknown>).backtest
             ?? (s as unknown as Record<string, unknown>).backtestStats
@@ -729,7 +731,7 @@ export default function StrategyLabPage() {
         <Panel title="Strategy library" subtitle="Versioned local drafts" density="tight">
           <div className="mb-2 border border-line bg-bg1 p-2">
             <div className="cf-label mb-1">Deployment settings (applies to DEPLOY)</div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-2">
               <div>
                 <label className="cf-label text-2xs">Size USD</label>
                 <input
@@ -757,9 +759,18 @@ export default function StrategyLabPage() {
                   className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-1.5 py-0.5 cf-num text-xs text-t0"
                 />
               </div>
+              <div>
+                <label className="cf-label text-2xs">Trail %</label>
+                <input
+                  type="number"
+                  value={deployTrailPct}
+                  onChange={(e) => setDeployTrailPct(Number(e.target.value))}
+                  className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-1.5 py-0.5 cf-num text-xs text-t0"
+                />
+              </div>
             </div>
             <div className="mt-1 text-2xs text-t2">
-              Stop-loss exits the position and auto-pauses. Take-profit exits and allows re-entry on next signal.
+              Stop-loss / trailing-stop exit and auto-pause. Take-profit exits and allows re-entry. Trail % = 0 disables trailing.
             </div>
           </div>
           <ul className="space-y-1.5">
