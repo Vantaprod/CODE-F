@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/server/auth';
+import { requireAuth, requireRole } from '@/server/auth';
 import { getDb } from '@/server/db';
 import { logAudit } from '@/server/audit';
 
@@ -19,11 +19,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const _auth = requireAuth(req);
-  if (!_auth.ok) return _auth.error;
+  const auth = requireRole(req, ['risk_officer', 'admin']);
+  if (!auth.ok) return auth.error;
   try {
     const body = await req.json();
-    const { id, value, user } = body;
+    const { id, value } = body;
     if (!id || !Number.isFinite(value)) return NextResponse.json({ ok: false, error: 'id and finite value required' }, { status: 400 });
     if (value < 0) return NextResponse.json({ ok: false, error: 'value must be non-negative' }, { status: 400 });
 
@@ -37,14 +37,14 @@ export async function PUT(req: NextRequest) {
     db.exec('BEGIN');
     try {
       db.prepare('UPDATE risk_limits SET value = ?, version = ?, updated_at = ? WHERE id = ?').run(value, nextVersion, now, id);
-      db.prepare('INSERT INTO risk_limit_history (limit_id, version, old_value, new_value, user, timestamp) VALUES (?, ?, ?, ?, ?, ?)').run(id, nextVersion, existing.value, value, user ?? 'local-user', now);
+      db.prepare('INSERT INTO risk_limit_history (limit_id, version, old_value, new_value, user, timestamp) VALUES (?, ?, ?, ?, ?, ?)').run(id, nextVersion, existing.value, value, auth.actor, now);
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');
       throw e;
     }
 
-    logAudit({ category: 'LIMIT', actor: user ?? 'local-user', action: 'LIMIT_UPDATED', target: id, detail: { oldValue: existing.value, newValue: value, version: nextVersion }, outcome: 'OK' });
+    logAudit({ category: 'LIMIT', actor: auth.actor, action: 'LIMIT_UPDATED', target: id, detail: { oldValue: existing.value, newValue: value, version: nextVersion }, outcome: 'OK' });
     return NextResponse.json({ ok: true, data: { id, value, version: nextVersion } });
   } catch (e) {
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });

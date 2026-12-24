@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { NextRequest, NextResponse } from 'next/server';
 import { createSession, isSessionActive, touchSession } from './sessions';
 import { countUsers, findUserByUsername, type Role } from './users';
+import { logAudit } from './audit';
 
 const COOKIE_NAME = 'codef.sid';
 const SESSION_TTL_SEC = 7 * 24 * 60 * 60;
@@ -140,6 +141,16 @@ export function requireRole(req: NextRequest, allowed: Role[]): RoleAuthResult {
   if (auth.actor !== 'local-user') {
     const u = findUserByUsername(auth.actor);
     if (!u || u.disabled_at) {
+      try {
+        logAudit({
+          category: 'SYSTEM',
+          actor: auth.actor,
+          action: 'AUTH_DENIED',
+          target: req.nextUrl.pathname,
+          detail: { reason: 'user_disabled_or_removed', method: req.method },
+          outcome: 'REJECTED',
+        });
+      } catch {}
       return {
         ok: false,
         error: NextResponse.json(
@@ -151,6 +162,16 @@ export function requireRole(req: NextRequest, allowed: Role[]): RoleAuthResult {
     role = u.role;
   }
   if (!allowed.includes(role)) {
+    try {
+      logAudit({
+        category: 'SYSTEM',
+        actor: auth.actor,
+        action: 'AUTH_DENIED',
+        target: req.nextUrl.pathname,
+        detail: { role, required: allowed, method: req.method },
+        outcome: 'REJECTED',
+      });
+    } catch {}
     return {
       ok: false,
       error: NextResponse.json(

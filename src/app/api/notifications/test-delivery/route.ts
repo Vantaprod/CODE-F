@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/server/auth';
+import { requireRole } from '@/server/auth';
 import { deliverTest, isEmailConfigured, isTelegramConfigured } from '@/server/notifier';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  const _auth = requireAuth(req);
-  if (!_auth.ok) return _auth.error;
+  const auth = requireRole(req, ['admin']);
+  if (!auth.ok) return auth.error;
   try {
     const attempts = await deliverTest();
     return NextResponse.json({

@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { submitOrder } from '@/server/orders';
 import { rateLimit } from '@/server/rate-limit';
+import { requireRole } from '@/server/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const auth = requireRole(req, ['trader', 'admin']);
+  if (!auth.ok) return auth.error;
+  const actor = auth.actor;
   try {
     const body = await req.json();
     const { clientOrderId, symbol, side, type, qty, limitPrice } = body;
@@ -18,7 +22,7 @@ export async function POST(req: NextRequest) {
     const rl = rateLimit(rlKey, 5, 10_000);
     if (!rl.allowed) {
       return NextResponse.json(
-        { ok: false, error: 'Rate limited — ' + (rl.retryAfterSec ?? 1) + 's cooldown for ' + String(symbol).toUpperCase() + '.' },
+        { ok: false, error: 'Rate limited - ' + (rl.retryAfterSec ?? 1) + 's cooldown for ' + String(symbol).toUpperCase() + '.' },
         { status: 429 },
       );
     }
@@ -29,6 +33,7 @@ export async function POST(req: NextRequest) {
       side, type,
       qty: Number(qty),
       limitPrice: limitPrice != null ? Number(limitPrice) : undefined,
+      actor,
     });
 
     return NextResponse.json(result);

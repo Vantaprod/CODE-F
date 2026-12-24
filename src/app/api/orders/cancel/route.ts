@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cancelOrder } from '@/server/paper-broker';
 import { logAudit } from '@/server/audit';
-import { requireAuth } from '@/server/auth';
+import { requireRole } from '@/server/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = requireRole(req, ['trader', 'admin']);
   if (!auth.ok) return auth.error;
   const actor = auth.actor;
   try {
