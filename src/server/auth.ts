@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createSession, isSessionActive, touchSession } from './sessions';
 import { countUsers, findUserByUsername, type Role } from './users';
 import { logAudit } from './audit';
+import { verifyApiKey } from './api-keys';
 
 const COOKIE_NAME = 'codef.sid';
 const SESSION_TTL_SEC = 7 * 24 * 60 * 60;
@@ -185,3 +186,122 @@ export function requireRole(req: NextRequest, allowed: Role[]): RoleAuthResult {
 
 export const AUTH_COOKIE_NAME = COOKIE_NAME;
 export const AUTH_SESSION_TTL_SEC = SESSION_TTL_SEC;
+
+/**
+ * Like requireRole but also accepts an x-api-key header as an alternative
+ * to a session cookie. Routes opt in by calling this instead of requireRole.
+ * - Session takes precedence if present and valid.
+ * - If no session but x-api-key present, key is verified and its role checked.
+ * - API key requests are audited (API_KEY_USED / AUTH_DENIED / API_KEY_AUTH_FAILED).
+ */
+export function requireRoleOrApiKey(req: NextRequest, allowed: Role[]): RoleAuthResult {
+  // Try session first
+  const sessionAuth = requireAuth(req);
+  if (sessionAuth.ok) {
+    let role: Role = 'admin';
+    if (sessionAuth.actor !== 'local-user') {
+      const u = findUserByUsername(sessionAuth.actor);
+      if (!u || u.disabled_at) {
+        try {
+          logAudit({
+            category: 'SYSTEM',
+            actor: sessionAuth.actor,
+            action: 'AUTH_DENIED',
+            target: req.nextUrl.pathname,
+            detail: { reason: 'user_disabled_or_removed', method: req.method },
+            outcome: 'REJECTED',
+          });
+        } catch {}
+        return {
+          ok: false,
+          error: NextResponse.json(
+            { ok: false, error: 'Session invalid - user disabled or removed', code: 'AUTH_DISABLED' },
+            { status: 401 },
+          ),
+        };
+      }
+      role = u.role;
+    }
+    if (!allowed.includes(role)) {
+      try {
+        logAudit({
+          category: 'SYSTEM',
+          actor: sessionAuth.actor,
+          action: 'AUTH_DENIED',
+          target: req.nextUrl.pathname,
+          detail: { role, required: allowed, method: req.method, source: 'session' },
+          outcome: 'REJECTED',
+        });
+      } catch {}
+      return {
+        ok: false,
+        error: NextResponse.json(
+          { ok: false, error: 'Insufficient role - requires ' + allowed.join(' or ') },
+          { status: 403 },
+        ),
+      };
+    }
+    return { ok: true, actor: sessionAuth.actor, jti: sessionAuth.jti, role };
+  }
+
+  // Session failed — fall back to API key only if header present
+  const keyHeader = req.headers.get('x-api-key');
+  if (!keyHeader) {
+    return sessionAuth; // preserve the original 401 from requireAuth
+  }
+
+  const verified = verifyApiKey(keyHeader);
+  if (!verified) {
+    try {
+      logAudit({
+        category: 'SYSTEM',
+        actor: 'unknown',
+        action: 'API_KEY_AUTH_FAILED',
+        target: req.nextUrl.pathname,
+        detail: { method: req.method },
+        outcome: 'REJECTED',
+      });
+    } catch {}
+    return {
+      ok: false,
+      error: NextResponse.json(
+        { ok: false, error: 'Invalid or revoked API key', code: 'API_KEY_INVALID' },
+        { status: 401 },
+      ),
+    };
+  }
+
+  const keyRole = (verified.role as Role) || 'viewer';
+  if (!allowed.includes(keyRole)) {
+    try {
+      logAudit({
+        category: 'SYSTEM',
+        actor: 'apikey:' + verified.name,
+        action: 'AUTH_DENIED',
+        target: req.nextUrl.pathname,
+        detail: { role: keyRole, required: allowed, method: req.method, source: 'api_key' },
+        outcome: 'REJECTED',
+      });
+    } catch {}
+    return {
+      ok: false,
+      error: NextResponse.json(
+        { ok: false, error: 'API key role insufficient - requires ' + allowed.join(' or ') },
+        { status: 403 },
+      ),
+    };
+  }
+
+  try {
+    logAudit({
+      category: 'SYSTEM',
+      actor: 'apikey:' + verified.name,
+      action: 'API_KEY_USED',
+      target: req.nextUrl.pathname,
+      detail: { keyId: verified.id.slice(0, 8), role: keyRole, method: req.method },
+      outcome: 'OK',
+    });
+  } catch {}
+
+  return { ok: true, actor: 'apikey:' + verified.name, jti: null, role: keyRole };
+}

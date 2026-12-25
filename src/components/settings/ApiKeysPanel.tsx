@@ -8,6 +8,7 @@ type ApiKeyMeta = {
   id: string;
   name: string;
   key_prefix: string;
+  role: string;
   created_at: string;
   created_by: string;
   last_used_at: string | null;
@@ -23,8 +24,9 @@ export function ApiKeysPanel() {
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [name, setName] = useState('');
+  const [role, setRole] = useState<string>('viewer');
   const [creating, setCreating] = useState(false);
-  const [newKey, setNewKey] = useState<{ id: string; name: string; plaintext: string } | null>(null);
+  const [newKey, setNewKey] = useState<{ id: string; name: string; role: string; plaintext: string } | null>(null);
 
   const load = async () => {
     try {
@@ -52,23 +54,29 @@ export function ApiKeysPanel() {
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCreating(true);
     setFeedback(null);
+    if (name.trim().length < 2) {
+      setFeedback({ ok: false, message: 'Name must be at least 2 characters' });
+      return;
+    }
+    setCreating(true);
     try {
       const res = await fetch('/api/settings/api-keys', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, role }),
       });
       const body = await res.json();
       if (body.ok && body.data) {
         setNewKey({
           id: body.data.key.id,
           name: body.data.key.name,
+          role: body.data.key.role || role,
           plaintext: body.data.plaintextKey,
         });
         setFeedback({ ok: true, message: 'API key created. Copy it now — it will not be shown again.' });
         setName('');
+        setRole('viewer');
         await load();
       } else {
         setFeedback({ ok: false, message: body.error || 'Create failed' });
@@ -138,14 +146,14 @@ export function ApiKeysPanel() {
         <div className="mb-3 border border-warn/60 bg-warn/10 p-2 text-2xs">
           <div className="cf-label mb-1 text-warn">Vault not configured</div>
           <p className="text-t1">
-            Set <span className="cf-num">CODEF_VAULT_KEY</span> in <span className="cf-num">.env.local</span> to a 64-character hex string (32 bytes) and restart the server.
-            Generate one with:
+            Set <span className="cf-num">CODEF_VAULT_KEY</span> in <span className="cf-num">.env.local</span> (64-hex) or let the local DB vault auto-initialize.
           </p>
-          <code className="mt-1 block border border-line bg-bg2 px-2 py-1 cf-num text-2xs text-t0 break-all">
-            node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-          </code>
         </div>
-      ) : null}
+      ) : (
+        <div className="mb-2 text-2xs text-t2">
+          Vault active. Keys are encrypted at rest with AES-256-GCM and shown only once at creation.
+        </div>
+      )}
 
       {newKey ? (
         <div className="mb-3 border border-warn/60 bg-warn/10 p-2">
@@ -163,7 +171,7 @@ export function ApiKeysPanel() {
             </button>
           </div>
           <div className="mt-2 flex items-center gap-2">
-            <span className="text-2xs text-t2">Name: {newKey.name}</span>
+            <span className="text-2xs text-t2">Name: {newKey.name} · Role: {newKey.role}</span>
             <button
               type="button"
               onClick={() => setNewKey(null)}
@@ -175,7 +183,11 @@ export function ApiKeysPanel() {
         </div>
       ) : null}
 
-      <form onSubmit={create} className="mb-3 grid gap-2 border border-line bg-bg1 p-2 md:grid-cols-[1fr_auto]">
+      <form
+        onSubmit={create}
+        className="mb-3 border border-line bg-bg1 p-2"
+        style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 200px auto', gap: '8px', alignItems: 'end' }}
+      >
         <div>
           <label className="cf-label text-2xs">Name</label>
           <input
@@ -187,11 +199,24 @@ export function ApiKeysPanel() {
             autoComplete="off"
           />
         </div>
-        <div className="flex items-end">
+        <div>
+          <label className="cf-label text-2xs">Role</label>
+          <select
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0"
+          >
+            <option value="viewer">Viewer (read-only)</option>
+            <option value="trader">Trader (deploy / orders)</option>
+            <option value="risk_officer">Risk Officer (kill switch, mode, limits)</option>
+            <option value="admin">Admin (full access)</option>
+          </select>
+        </div>
+        <div>
           <button
             type="submit"
-            disabled={creating || name.trim().length < 2 || !vaultConfigured}
-            className="cf-focus w-full border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50"
+            disabled={creating || name.trim().length < 2}
+            className="cf-focus border border-accent bg-accent/10 px-3 py-1.5 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50"
           >
             {creating ? '...' : 'CREATE KEY'}
           </button>
@@ -209,6 +234,7 @@ export function ApiKeysPanel() {
               <tr className="border-b border-line">
                 <th className="cf-label px-2 py-1.5 text-left">Name</th>
                 <th className="cf-label px-2 py-1.5 text-left">Prefix</th>
+                <th className="cf-label px-2 py-1.5 text-left">Role</th>
                 <th className="cf-label px-2 py-1.5 text-left">Created</th>
                 <th className="cf-label px-2 py-1.5 text-left">By</th>
                 <th className="cf-label px-2 py-1.5 text-left">Last used</th>
@@ -221,6 +247,9 @@ export function ApiKeysPanel() {
                 <tr key={k.id} className="border-b border-line/60">
                   <td className="px-2 py-1 font-semibold text-t0">{k.name}</td>
                   <td className="px-2 py-1 cf-num text-2xs text-t1">{k.key_prefix}…</td>
+                  <td className="px-2 py-1">
+                    <Badge tone={k.role === 'admin' ? 'accent' : k.role === 'risk_officer' ? 'warn' : k.role === 'trader' ? 'pos' : 'muted'}>{k.role}</Badge>
+                  </td>
                   <td className="px-2 py-1 cf-num text-2xs text-t2">{fmtTime(k.created_at)}</td>
                   <td className="px-2 py-1 text-2xs text-t2">{k.created_by}</td>
                   <td className="px-2 py-1 cf-num text-2xs text-t2">{k.last_used_at ? fmtTime(k.last_used_at) : '—'}</td>
@@ -257,7 +286,7 @@ export function ApiKeysPanel() {
       )}
 
       <p className="mt-2 text-2xs text-t2">
-        Keys are shown once at creation and stored encrypted at rest with AES-256-GCM. External API authentication via these keys is not wired yet — this panel and vault form the foundation for future broker and API integrations.
+        API keys work via <span className="cf-num">x-api-key</span> header on opted-in routes (strategies/deployed, orders/submit). External auth via role is enforced server-side.
       </p>
     </Panel>
   );

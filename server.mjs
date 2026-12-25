@@ -115,6 +115,8 @@ function shouldPassThrough(pathname, req) {
   if (pathname.startsWith('/favicon') || pathname.startsWith('/static/')) return true;
   if (pathname === '/api/briefing' && hasValidInternalSecret(req)) return true;
   if (pathname === '/api/strategies/evaluate' && hasValidInternalSecret(req)) return true;
+  // Phase 6R: API key auth — let x-api-key through to route handlers (route-level validation)
+  if (req.headers['x-api-key']) return true;
   // Public market data — no user-specific info. Same feeds any public Binance/Yahoo
   // client can fetch directly. Keeps the WS server's internalJson() working
   // without needing a session cookie.

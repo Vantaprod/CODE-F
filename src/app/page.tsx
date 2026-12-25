@@ -1,296 +1,310 @@
 'use client';
 
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useMemo } from 'react';
-import { Panel, Stat, ProvenanceBadge, SectionHeader } from '@/components/ui/primitives';
-import { useLive } from '@/lib/use-live';
-import { INSTRUMENT_BY_SYMBOL } from '@/lib/instruments';
+import { Panel, Badge, SectionHeader } from '@/components/ui/primitives';
 import { cn, fmtPrice, fmtPct, fmtTime } from '@/lib/format';
+import { INSTRUMENT_BY_SYMBOL } from '@/lib/instruments';
 
-const WATCH = ['SPX','NDX','DJI','VIX','EURUSD','GBPUSD','USDJPY','BTCUSD','ETHUSD','XAUUSD','WTI','BRENT'];
+type Quote = { symbol: string; last: number; changePct?: number; change?: number; bid?: number; ask?: number };
+type Position = { symbol: string; qty: number; side?: string; avgPrice?: number; avg_price?: number; pnl?: number; unrealizedPnl?: number };
+type Deployment = { id: string; symbol: string; tf: string; status?: string; strategy?: string };
 
-type Quote = { last: number; changePct: number };
-type QuotesResponse = {
-  results: Array<{ symbol: string; ok: boolean; data?: Quote; provenance?: { kind: string; source: string }; asOf?: string }>;
-};
+const WATCH = ['BTCUSD', 'ETHUSD', 'EURUSD', 'GBPUSD', 'XAUUSD', 'USOIL', 'SPX', 'NDX'];
 
-type AccountData = {
-  account: {
-    id: string; name: string; currency: string;
-    cash: number; peak_equity: number; realized_pnl: number; initial_balance: number;
+async function getJson(url: string): Promise<any> {
+  try { const r = await fetch(url, { cache: 'no-store' }); return await r.json(); } catch { return null; }
+}
+
+function Donut({ segments }: { segments: { label: string; value: number; color: string }[] }) {
+  const total = segments.reduce((a, s) => a + s.value, 0) || 1;
+  const R = 48, C = 2 * Math.PI * R;
+  let offset = 0;
+  return (
+    <svg viewBox="0 0 120 120" className="h-32 w-32">
+      <circle cx="60" cy="60" r={R} fill="none" stroke="#1e335c" strokeWidth="14" />
+      {segments.map((s, i) => {
+        const frac = s.value / total;
+        const dash = C * frac;
+        const el = (
+          <circle
+            key={i}
+            cx="60" cy="60" r={R}
+            fill="none" stroke={s.color} strokeWidth="14"
+            strokeDasharray={dash + ' ' + (C - dash)}
+            strokeDashoffset={-offset}
+            transform="rotate(-90 60 60)"
+          />
+        );
+        offset += dash;
+        return el;
+      })}
+      <text x="60" y="64" textAnchor="middle" fontSize="10" fill="#cbd5e1">{segments.length} classes</text>
+    </svg>
+  );
+}
+
+export default function CommandCenterPage() {
+  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [account, setAccount] = useState<any>(null);
+  const [intel, setIntel] = useState<any>(null);
+  const [autonomous, setAutonomous] = useState<any>(null);
+
+  const [cmdHistory, setCmdHistory] = useState<string[]>([
+    'XYROX-F Command Prompt ready. Type "help" for commands.',
+  ]);
+  const [cmd, setCmd] = useState('');
+  const cmdEnd = useRef<HTMLDivElement | null>(null);
+
+  const load = async () => {
+    const [q, acct, dep, ai, st] = await Promise.all([
+      getJson('/api/quotes?symbols=' + WATCH.join(',')),
+      getJson('/api/account'),
+      getJson('/api/strategies/deployed'),
+      getJson('/api/intelligence'),
+      getJson('/api/autonomous/status'),
+    ]);
+    const qmap: Record<string, Quote> = {};
+    const qlist = Array.isArray(q) ? q : (q?.data ?? q?.quotes ?? []);
+    if (Array.isArray(qlist)) qlist.forEach((it: any) => { if (it?.symbol) qmap[it.symbol] = it; });
+    setQuotes(qmap);
+
+    const pos = acct?.data?.positions ?? acct?.positions ?? [];
+    setPositions(Array.isArray(pos) ? pos : []);
+    setAccount(acct?.data?.account ?? acct?.account ?? acct?.data ?? null);
+    setDeployments((dep?.data?.deployments ?? []) as Deployment[]);
+    setIntel(ai?.ok ? ai.data : null);
+    setAutonomous(st?.ok ? st.data : null);
   };
-  positions: Array<{ symbol: string; qty: number; avg_price: number }>;
-};
 
-type OrderRow = { id: string; symbol: string; side: string; type: string; qty: number; status: string; submitted_at: string; };
-type ExecutionRow = { id: string; symbol: string; side: string; qty: number; price: number; fee: number; executed_at: string; };
-type OrdersResponse = { orders: OrderRow[]; executions: ExecutionRow[] };
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, []);
 
-type ModeResponse = { mode: string };
+  useEffect(() => { cmdEnd.current?.scrollIntoView({ behavior: 'smooth' }); }, [cmdHistory]);
 
-const MODE_LABEL: Record<string, string> = {
-  observe: 'OBSERVE ONLY',
-  paper: 'PAPER TRADING',
-  supervised: 'SUPERVISED LIVE',
-  autonomous: 'AUTONOMOUS LIVE',
-};
-
-export default function OverviewPage() {
-  const quotes = useLive<QuotesResponse>(`/api/quotes?symbols=${WATCH.join(',')}`, 15000);
-  const account = useLive<AccountData>('/api/account', 8000);
-  const orders = useLive<OrdersResponse>('/api/orders', 5000);
-  const modeLive = useLive<ModeResponse>('/api/mode', 5000);
-
-  const marketOnline = !quotes.error && (quotes.data?.results ?? []).length > 0;
-  const accountOnline = !account.error && account.data != null;
-  const mode = modeLive.data?.mode ?? 'observe';
-
-  const rows = useMemo(() => {
-    const out: Array<{ symbol: string; last: number; changePct: number; source: string }> = [];
-    for (const r of quotes.data?.results ?? []) {
-      if (r.ok && r.data) {
-        out.push({ symbol: r.symbol, last: r.data.last, changePct: r.data.changePct, source: r.provenance?.source ?? 'unknown' });
-      }
+  const runCommand = async (raw: string) => {
+    const line = raw.trim();
+    if (!line) return;
+    setCmdHistory((h) => [...h, '> ' + line]);
+    const [head, ...rest] = line.toLowerCase().split(/\s+/);
+    if (head === 'help') {
+      setCmdHistory((h) => [...h, 'Commands: help | status | quote <SYMBOL> | analyze <SYMBOL> [tf] | positions | deploy | pause | resume']);
+      return;
     }
-    return out;
-  }, [quotes.data]);
-
-  const positions = account.data?.positions ?? [];
-  const acct = account.data?.account;
-
-  const equityApprox = useMemo(() => {
-    if (!acct) return 0;
-    let eq = acct.cash;
-    for (const p of positions) {
-      const live = rows.find((r) => r.symbol === p.symbol)?.last;
-      eq += p.qty * (live ?? p.avg_price);
+    if (head === 'status') {
+      const eq = account?.equity ?? account?.cash ?? '—';
+      setCmdHistory((h) => [...h, 'equity: ' + eq + ' | positions: ' + positions.length + ' | deployments: ' + deployments.length]);
+      return;
     }
-    return eq;
-  }, [acct, positions, rows]);
+    if (head === 'positions') {
+      if (!positions.length) setCmdHistory((h) => [...h, 'no open positions']);
+      else positions.forEach((p) => setCmdHistory((h) => [...h, p.symbol + ' ' + (p.side ?? '') + ' qty=' + p.qty]));
+      return;
+    }
+    if (head === 'quote') {
+      const sym = (rest[0] || 'BTCUSD').toUpperCase();
+      const r = await getJson('/api/quotes?symbols=' + sym);
+      const arr = Array.isArray(r) ? r : (r?.data ?? r?.quotes ?? []);
+      const it = Array.isArray(arr) ? arr.find((x: any) => x.symbol === sym) ?? arr[0] : null;
+      setCmdHistory((h) => [...h, it ? sym + ' ' + fmtPrice(it.last) + (it.changePct != null ? ' (' + fmtPct(it.changePct) + ')' : '') : sym + ': unavailable']);
+      return;
+    }
+    if (head === 'analyze') {
+      const sym = (rest[0] || 'BTCUSD').toUpperCase();
+      const tf = rest[1] || '1h';
+      const r = await fetch('/api/analysis/chart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, tf }) }).then((x) => x.json()).catch(() => null);
+      if (r?.ok) setCmdHistory((h) => [...h, sym + ' ' + tf + ' -> ' + r.data.analysis.proposal.decision + ' (conf ' + r.data.analysis.proposal.confidence + '%)']);
+      else setCmdHistory((h) => [...h, 'analysis failed']);
+      await load();
+      return;
+    }
+    if (head === 'deploy') {
+      setCmdHistory((h) => [...h, 'Use Strategy Lab to deploy: ' + window.location.origin + '/strategy-lab']);
+      return;
+    }
+    if (head === 'pause' || head === 'resume') {
+      await fetch('/api/autonomous/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: head }) });
+      setCmdHistory((h) => [...h, 'autonomous: ' + head + 'd']);
+      await load();
+      return;
+    }
+    setCmdHistory((h) => [...h, 'Unknown command. Type "help".']);
+  };
 
-  const recentOrders = (orders.data?.orders ?? []).slice(0, 5);
-  const recentExecutions = (orders.data?.executions ?? []).slice(0, 5);
+  const equity = account?.equity ?? account?.cash ?? null;
+  const totalPnl = positions.reduce((a, p) => a + (p.unrealizedPnl ?? p.pnl ?? 0), 0);
+
+  const classAllocation = useMemo(() => {
+    const map: Record<string, number> = {};
+    positions.forEach((p) => {
+      const inst = INSTRUMENT_BY_SYMBOL[p.symbol];
+      const cls = inst?.cls ?? 'other';
+      const val = Math.abs(p.qty) * (quotes[p.symbol]?.last ?? 0);
+      map[cls] = (map[cls] ?? 0) + (val || 1);
+    });
+    const colors: Record<string, string> = { crypto: '#38bdf8', fx: '#a855f7', commodity: '#f59e0b', equity: '#22c55e', index: '#ef4444' };
+    return Object.entries(map).map(([label, value]) => ({ label, value, color: colors[label] ?? '#64748b' }));
+  }, [positions, quotes]);
+
+  const autonomousEnabled = autonomous?.autonomousEnabled !== false;
 
   return (
     <div className="space-y-3">
-      <SectionHeader
-        title="Command Centre"
-        description="System status, paper account, live market snapshot, recent activity. Market data is live. Paper trades are persisted in SQLite. No live broker is connected."
-        right={
-          <span className="inline-flex items-center gap-2 border border-line bg-bg1 px-2 py-1 text-2xs">
-            <span className={cn(
-              'h-1.5 w-1.5 rounded-full',
-              mode === 'paper' ? 'bg-accent' : mode === 'observe' ? 'bg-warn' : 'bg-neg',
-            )} />
-            <span className="cf-num text-t0">MODE {MODE_LABEL[mode] ?? mode.toUpperCase()}</span>
-          </span>
-        }
-      />
-
-      {/* System status */}
-      <Panel title="System status" subtitle="Engine connectivity — honest state" density="tight">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
-          <div className="border border-line bg-bg1 px-2 py-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className={cn('h-1.5 w-1.5 rounded-full', marketOnline ? 'bg-pos' : quotes.loading ? 'bg-warn' : 'bg-neg')} />
-              <span className="cf-label">Market data</span>
-            </div>
-            <div className="mt-0.5 text-2xs text-t2">{marketOnline ? 'Adapters reachable' : quotes.loading ? 'Fetching...' : 'No response'}</div>
-          </div>
-          <div className="border border-line bg-bg1 px-2 py-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className={cn('h-1.5 w-1.5 rounded-full', accountOnline ? 'bg-pos' : 'bg-neg')} />
-              <span className="cf-label">Paper engine</span>
-            </div>
-            <div className="mt-0.5 text-2xs text-t2">{accountOnline ? 'SQLite + paper broker live' : 'No DB response'}</div>
-          </div>
-          <div className="border border-line bg-bg1 px-2 py-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-neg" />
-              <span className="cf-label">Risk engine</span>
-            </div>
-            <div className="mt-0.5 text-2xs text-t2">Active for paper orders</div>
-          </div>
-          <div className="border border-line bg-bg1 px-2 py-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-neg" />
-              <span className="cf-label">Live broker</span>
-            </div>
-            <div className="mt-0.5 text-2xs text-t2">Not connected</div>
-          </div>
-          <div className="border border-line bg-bg1 px-2 py-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-neg" />
-              <span className="cf-label">Auth / MFA</span>
-            </div>
-            <div className="mt-0.5 text-2xs text-t2">Not deployed</div>
-          </div>
-          <div className="border border-line bg-bg1 px-2 py-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-neg" />
-              <span className="cf-label">Notifications</span>
-            </div>
-            <div className="mt-0.5 text-2xs text-t2">No external channel</div>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+        <div>
+          <div className="cf-label text-2xs text-t2">XYROX-F · COMMAND CENTER</div>
+          <h1 className="text-lg font-semibold text-t0">Operational Intelligence</h1>
         </div>
-      </Panel>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={autonomousEnabled ? 'pos' : 'warn'}>AUTONOMOUS · {autonomousEnabled ? 'ACTIVE' : 'PAUSED'}</Badge>
+          <Link href="/terminal" className="cf-focus border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20">Open Terminal</Link>
+          <Link href="/autonomous" className="cf-focus border border-line px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-t1 hover:text-t0">Autonomous</Link>
+        </div>
+      </div>
 
-      {/* Paper account */}
-      <Panel
-        title="Paper account"
-        subtitle={acct ? acct.name + ' · ' + acct.id : 'No account'}
-        density="tight"
-      >
-        {!acct ? (
-          <div className="py-3 text-center text-xs text-t2">Loading paper account...</div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
-            <Stat label="Equity (approx)" value={fmtPrice(equityApprox, 2)} unit={acct.currency} hint="cash + live mark" />
-            <Stat label="Cash" value={fmtPrice(acct.cash, 2)} unit={acct.currency} />
-            <Stat label="Realised P&L" value={fmtPrice(acct.realized_pnl, 2)} tone={acct.realized_pnl >= 0 ? 'pos' : 'neg'} />
-            <Stat label="Initial balance" value={fmtPrice(acct.initial_balance, 2)} unit={acct.currency} />
-            <Stat label="Positions" value={String(positions.length)} hint={positions.slice(0, 3).map((p) => p.symbol).join(', ') + (positions.length > 3 ? '…' : '')} />
-            <Stat label="Peak equity" value={fmtPrice(acct.peak_equity, 2)} />
-          </div>
-        )}
-      </Panel>
+      <div className="grid gap-2 md:grid-cols-6">
+        <Panel density="tight" title="Total Equity"><div className="cf-num text-lg text-t0">{equity != null ? fmtPrice(equity) : '—'}</div></Panel>
+        <Panel density="tight" title="Available Capital"><div className="cf-num text-lg text-t0">{account?.cash != null ? fmtPrice(account.cash) : '—'}</div></Panel>
+        <Panel density="tight" title="Daily P&L"><div className={cn('cf-num text-lg', totalPnl >= 0 ? 'text-pos' : 'text-neg')}>{totalPnl !== 0 ? fmtPrice(totalPnl) : '—'}</div></Panel>
+        <Panel density="tight" title="Active Strategies"><div className="cf-num text-lg text-t0">{deployments.length}</div></Panel>
+        <Panel density="tight" title="Open Positions"><div className="cf-num text-lg text-t0">{positions.length}</div></Panel>
+        <Panel density="tight" title="System"><div className="text-lg"><Badge tone={autonomousEnabled ? 'pos' : 'warn'}>{autonomousEnabled ? 'LIVE' : 'PAUSED'}</Badge></div></Panel>
+      </div>
 
-      {/* Market snapshot */}
-      <Panel
-        title="Market snapshot"
-        subtitle="Live quotes — Binance (LIVE) / Yahoo (DELAYED)"
-        right={rows.length > 0 ? <ProvenanceBadge p={{ kind: 'live', source: 'CODE-F adapters', asOf: null }} /> : null}
-        density="tight"
-      >
-        {quotes.loading && rows.length === 0 ? (
-          <p className="px-1 py-3 text-xs text-t2">Fetching quotes...</p>
-        ) : quotes.error ? (
-          <p className="px-1 py-3 text-xs text-neg">Adapter error: {quotes.error}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-line">
-                  <th className="cf-label px-2 py-1.5 text-left">Symbol</th>
-                  <th className="cf-label px-2 py-1.5 text-left">Name</th>
-                  <th className="cf-label px-2 py-1.5 text-right">Last</th>
-                  <th className="cf-label px-2 py-1.5 text-right">Change</th>
-                  <th className="cf-label px-2 py-1.5 text-left">Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const inst = INSTRUMENT_BY_SYMBOL[r.symbol];
-                  const digits = inst?.digits ?? 2;
-                  return (
-                    <tr key={r.symbol} className="border-b border-line/60 cf-row-hover">
-                      <td className="px-2 py-1 font-semibold text-t0">{r.symbol}</td>
-                      <td className="px-2 py-1 text-t1">{inst?.name ?? r.symbol}</td>
-                      <td className="px-2 py-1 cf-num text-right text-t0">{fmtPrice(r.last, digits)}</td>
-                      <td className={cn('px-2 py-1 cf-num text-right', r.changePct >= 0 ? 'text-pos' : 'text-neg')}>
-                        {fmtPct(r.changePct)}
-                      </td>
-                      <td className="px-2 py-1 text-2xs text-t1">{r.source}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
-
-      {/* Recent activity */}
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Panel
-          title="Recent orders"
-          subtitle={recentOrders.length === 0 ? 'No orders yet' : 'Last 5 orders from the paper engine'}
-          density="tight"
-        >
-          {recentOrders.length === 0 ? (
-            <div className="space-y-2 text-xs text-t2">
-              <p>No orders yet. Open the Trading Terminal in PAPER TRADING mode to submit one.</p>
-              <Link href="/terminal" className="cf-focus inline-block border border-line px-2 py-1 text-2xs text-accent hover:border-accent">
-                OPEN TRADING TERMINAL
-              </Link>
-            </div>
-          ) : (
-            <ul className="space-y-1">
-              {recentOrders.map((o) => (
-                <li key={o.id} className="flex items-center justify-between gap-2 border border-line bg-bg1 px-2 py-1 text-xs">
-                  <div className="min-w-0 flex items-center gap-2">
-                    <span className="font-semibold text-t0">{o.symbol}</span>
-                    <span className={cn('cf-num text-2xs', o.side === 'BUY' ? 'text-pos' : 'text-neg')}>{o.side}</span>
-                    <span className="cf-num text-2xs text-t1">{o.qty}</span>
-                    <span className="text-2xs uppercase text-t2">{o.type}</span>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-2xs text-t1">{o.status}</div>
-                    <div className="cf-num text-2xs text-t2">{fmtTime(o.submitted_at)}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel
-          title="Recent executions"
-          subtitle={recentExecutions.length === 0 ? 'No fills yet' : 'Last 5 fills · PAPER venue'}
-          density="tight"
-        >
-          {recentExecutions.length === 0 ? (
-            <div className="space-y-2 text-xs text-t2">
-              <p>No executions yet. Fills appear here once paper orders cross the limit or are submitted as MARKET.</p>
-              <Link href="/execution" className="cf-focus inline-block border border-line px-2 py-1 text-2xs text-accent hover:border-accent">
-                OPEN EXECUTION
-              </Link>
-            </div>
-          ) : (
-            <ul className="space-y-1">
-              {recentExecutions.map((e) => {
-                const digits = INSTRUMENT_BY_SYMBOL[e.symbol]?.digits ?? 2;
+      <div className="grid gap-3 xl:grid-cols-[1fr_360px]">
+        <div className="space-y-3">
+          <Panel density="tight" title="Market Watch">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {WATCH.map((sym) => {
+                const q = quotes[sym];
+                const up = (q?.changePct ?? 0) >= 0;
                 return (
-                  <li key={e.id} className="flex items-center justify-between gap-2 border border-line bg-bg1 px-2 py-1 text-xs">
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="font-semibold text-t0">{e.symbol}</span>
-                      <span className={cn('cf-num text-2xs', e.side === 'BUY' ? 'text-pos' : 'text-neg')}>{e.side}</span>
-                      <span className="cf-num text-2xs text-t1">{e.qty} @ {fmtPrice(e.price, digits)}</span>
+                  <div key={sym} className="border border-line bg-bg1 p-2">
+                    <div className="cf-label text-2xs text-t2">{sym}</div>
+                    <div className="cf-num text-sm text-t0">{q?.last != null ? fmtPrice(q.last) : '—'}</div>
+                    <div className={cn('cf-num text-2xs', up ? 'text-pos' : 'text-neg')}>
+                      {q?.changePct != null ? fmtPct(q.changePct) : ''}
                     </div>
-                    <div className="text-right">
-                      <div className="cf-num text-2xs text-t1">fee {fmtPrice(e.fee, 2)}</div>
-                      <div className="cf-num text-2xs text-t2">{fmtTime(e.executed_at)}</div>
-                    </div>
-                  </li>
+                  </div>
                 );
               })}
-            </ul>
-          )}
-        </Panel>
+            </div>
+          </Panel>
+
+          <Panel density="tight" title="Open Positions">
+            {positions.length === 0 ? <div className="text-xs text-t2">No open positions.</div> : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-xs">
+                  <thead><tr className="border-b border-line">
+                    <th className="cf-label px-2 py-1 text-left">Symbol</th>
+                    <th className="cf-label px-2 py-1 text-left">Side</th>
+                    <th className="cf-label px-2 py-1 text-right">Qty</th>
+                    <th className="cf-label px-2 py-1 text-right">Avg</th>
+                    <th className="cf-label px-2 py-1 text-right">Mark</th>
+                    <th className="cf-label px-2 py-1 text-right">P&L</th>
+                  </tr></thead>
+                  <tbody>
+                    {positions.map((p, i) => {
+                      const d = INSTRUMENT_BY_SYMBOL[p.symbol]?.digits ?? 2;
+                      const avg = p.avgPrice ?? p.avg_price ?? 0;
+                      const mark = quotes[p.symbol]?.last;
+                      const pnl = p.unrealizedPnl ?? p.pnl ?? 0;
+                      return (
+                        <tr key={i} className="border-b border-line/60">
+                          <td className="px-2 py-1 text-t0">{p.symbol}</td>
+                          <td className="px-2 py-1 text-t2">{p.side ?? '—'}</td>
+                          <td className="px-2 py-1 text-right cf-num">{p.qty}</td>
+                          <td className="px-2 py-1 text-right cf-num text-t2">{avg ? fmtPrice(avg, d) : '—'}</td>
+                          <td className="px-2 py-1 text-right cf-num text-t1">{mark != null ? fmtPrice(mark, d) : '—'}</td>
+                          <td className={cn('px-2 py-1 text-right cf-num', pnl >= 0 ? 'text-pos' : 'text-neg')}>{pnl ? fmtPrice(pnl) : '—'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+        </div>
+
+        <div className="space-y-3">
+          <Panel density="tight" title="Autonomous Trading AI">
+            <div className="space-y-1 text-xs">
+              <div className="flex items-center justify-between"><span className="cf-label">Status</span><Badge tone={autonomousEnabled ? 'pos' : 'warn'}>{autonomousEnabled ? 'ACTIVE' : 'PAUSED'}</Badge></div>
+              <div className="flex items-center justify-between"><span className="cf-label">Analysis runs</span><span className="cf-num text-t0">{autonomous?.runs?.length ?? 0}</span></div>
+              <div className="flex items-center justify-between"><span className="cf-label">Recent activity</span><span className="cf-num text-t0">{autonomous?.activity?.length ?? 0}</span></div>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch('/api/autonomous/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: autonomousEnabled ? 'pause' : 'resume' }) });
+                    await load();
+                  }}
+                  className="cf-focus flex-1 border border-line bg-bg1 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-t1 hover:text-t0"
+                >{autonomousEnabled ? 'Pause Trading' : 'Resume Trading'}</button>
+                <Link href="/autonomous" className="cf-focus flex-1 border border-accent bg-accent/10 px-2 py-1 text-center text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20">Workspace</Link>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel density="tight" title="Portfolio Overview">
+            <div className="flex items-center gap-3">
+              <Donut segments={classAllocation.length ? classAllocation : [{ label: 'empty', value: 1, color: '#1e335c' }]} />
+              <div className="space-y-1 text-2xs">
+                {classAllocation.length === 0 ? <div className="text-t2">No allocation</div> : classAllocation.map((s) => (
+                  <div key={s.label} className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
+                    <span className="text-t1">{s.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Panel>
+
+          <Panel density="tight" title="XYROX-F Command Prompt">
+            <div className="mb-2 h-40 overflow-y-auto border border-line bg-bg0 p-2 cf-num text-2xs">
+              {cmdHistory.map((l, i) => <div key={i} className="text-t1">{l}</div>)}
+              <div ref={cmdEnd} />
+            </div>
+            <form onSubmit={(e) => { e.preventDefault(); const v = cmd; setCmd(''); runCommand(v); }} className="flex gap-2">
+              <input
+                value={cmd}
+                onChange={(e) => setCmd(e.target.value)}
+                placeholder="help | status | quote BTCUSD | analyze BTCUSD 1h"
+                className="cf-focus flex-1 border border-line bg-bg2 px-2 py-1 text-xs text-t0"
+              />
+              <button type="submit" className="cf-focus border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20">RUN</button>
+            </form>
+          </Panel>
+        </div>
       </div>
 
-      {/* Navigation */}
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="Intelligence" density="tight">
-          <div className="space-y-2 text-xs">
-            <p className="text-t1">Live regime and cross-asset intelligence in AI Intelligence. Global Intelligence carries scenario data labelled SIMULATED until a real news adapter is connected.</p>
-            <div className="flex gap-2">
-              <Link href="/ai" className="cf-focus inline-block border border-line px-2 py-1 text-2xs text-accent hover:border-accent">AI INTELLIGENCE</Link>
-              <Link href="/intelligence" className="cf-focus inline-block border border-line px-2 py-1 text-2xs text-accent hover:border-accent">GLOBAL INTELLIGENCE</Link>
-            </div>
+      {intel ? (
+        <Panel density="tight" title="Global Intelligence Snapshot">
+          <div className="grid gap-2 md:grid-cols-5">
+            {intel.groups?.slice(0, 5).map((g: any) => (
+              <div key={g.id} className="border border-line bg-bg1 p-2">
+                <div className="cf-label text-2xs text-t2">{g.title}</div>
+                <div className="mt-1 space-y-0.5">
+                  {g.series?.slice(0, 2).map((s: any) => (
+                    <div key={s.symbol} className="flex items-center justify-between text-2xs">
+                      <span className="text-t1">{s.label}</span>
+                      <span className={cn('cf-num', (s.changePct ?? 0) >= 0 ? 'text-pos' : 'text-neg')}>
+                        {s.price != null ? fmtPrice(s.price) : '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </Panel>
-        <Panel title="Strategy" density="tight">
-          <div className="space-y-2 text-xs">
-            <p className="text-t1">Backtest strategies over live historical candles in Strategy Lab. Promote only after out-of-sample gates pass.</p>
-            <div className="flex gap-2">
-              <Link href="/strategy-lab" className="cf-focus inline-block border border-line px-2 py-1 text-2xs text-accent hover:border-accent">STRATEGY LAB</Link>
-              <Link href="/risk" className="cf-focus inline-block border border-line px-2 py-1 text-2xs text-accent hover:border-accent">RISK</Link>
-              <Link href="/portfolio" className="cf-focus inline-block border border-line px-2 py-1 text-2xs text-accent hover:border-accent">PORTFOLIO</Link>
-            </div>
-          </div>
-        </Panel>
-      </div>
+      ) : null}
     </div>
   );
 }

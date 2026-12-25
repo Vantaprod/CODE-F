@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/server/auth';
 import { listApiKeys, createApiKey } from '@/server/api-keys';
 import { isVaultConfigured } from '@/server/vault';
+import { ROLES, type Role } from '@/server/users';
 import { logAudit } from '@/server/audit';
 
 export const dynamic = 'force-dynamic';
@@ -30,16 +31,20 @@ export async function POST(req: NextRequest) {
     }
     const body = await req.json().catch(() => ({}));
     const name = String((body as any).name ?? '').trim();
+    const roleRaw = String((body as any).role ?? 'viewer').trim();
     if (name.length < 2) {
       return NextResponse.json({ ok: false, error: 'Name must be at least 2 characters' }, { status: 400 });
     }
-    const { meta, plaintextKey } = createApiKey({ name, actor: auth.actor });
+    if (!ROLES.includes(roleRaw as Role)) {
+      return NextResponse.json({ ok: false, error: 'Invalid role - must be one of: ' + ROLES.join(', ') }, { status: 400 });
+    }
+    const { meta, plaintextKey } = createApiKey({ name, actor: auth.actor, role: roleRaw });
     logAudit({
       category: 'SYSTEM',
       actor: auth.actor,
       action: 'API_KEY_CREATED',
       target: meta.id.slice(0, 8),
-      detail: { name: meta.name, prefix: meta.key_prefix },
+      detail: { name: meta.name, prefix: meta.key_prefix, role: meta.role },
       outcome: 'OK',
     });
     return NextResponse.json({

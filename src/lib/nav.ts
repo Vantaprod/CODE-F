@@ -30,6 +30,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: '/markets', label: 'Markets', icon: 'candles', phase: 2, signature: true },
       { href: '/terminal', label: 'Trading Terminal', icon: 'terminal', phase: 2, signature: true },
+      { href: '/autonomous', label: 'Autonomous Trading', icon: 'brain', phase: 5, signature: true },
       { href: '/execution', label: 'Execution', icon: 'bolt', phase: 3 },
     ],
   },

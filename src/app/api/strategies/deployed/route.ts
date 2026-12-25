@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth, requireRole } from '@/server/auth';
+import { requireRoleOrApiKey } from '@/server/auth';
 import { logAudit } from '@/server/audit';
 import { listDeployments, createDeployment } from '@/server/strategy-runner';
 import type { StrategyType, BacktestParams } from '@/lib/backtest';
@@ -7,7 +7,7 @@ import type { StrategyType, BacktestParams } from '@/lib/backtest';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuth(req);
+  const auth = requireRoleOrApiKey(req, ['viewer', 'trader', 'risk_officer', 'admin']);
   if (!auth.ok) return auth.error;
   const status = req.nextUrl.searchParams.get('status');
   const list = listDeployments(status ?? undefined);
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireRole(req, ['trader', 'admin']);
+  const auth = requireRoleOrApiKey(req, ['trader', 'admin']);
   if (!auth.ok) return auth.error;
   try {
     const body = await req.json();

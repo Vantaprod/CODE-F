@@ -1,58 +1,155 @@
-export type InstrumentClass = 'crypto' | 'fx' | 'equity' | 'commodity' | 'index';
+export type MarketCategory = 'crypto' | 'fx' | 'equity' | 'commodity' | 'index';
+export type InstrumentClass = MarketCategory;
 
 export type Instrument = {
+  cls: InstrumentClass;
+  digits: number;
+  venue: string;
+  id: string;
   symbol: string;
   name: string;
-  cls: InstrumentClass;
-  venue: string;
-  digits: number;
+  category: MarketCategory;
+  provider: string;
+  exchange: string;
+  base?: string;
+  quote?: string;
+  tickSize: number;
+  lotSize: number;
+  minOrderSize: number;
+  tradingHours: string;
+  orderTypes: string[];
+  availability: {
+    analysis: boolean;
+    backtest: boolean;
+    paper: boolean;
+    live: boolean;
+  };
+  tradingStatus: 'open' | 'closed' | 'unknown';
 };
 
+function mk(
+  symbol: string,
+  name: string,
+  category: MarketCategory,
+  provider: string,
+  exchange: string,
+  opts?: Partial<Instrument>,
+): Instrument {
+  return {
+    id: category + ':' + symbol,
+    symbol,
+    name,
+    category,
+    cls: category,
+    digits: opts?.digits ?? (category === 'fx' ? (symbol.includes('JPY') ? 3 : 5) : 2),
+    venue: opts?.venue ?? exchange,
+    provider,
+    exchange,
+    tickSize: opts?.tickSize ?? 0.01,
+    lotSize: opts?.lotSize ?? 0.0001,
+    minOrderSize: opts?.minOrderSize ?? 0.0001,
+    tradingHours: opts?.tradingHours ?? '24/7',
+    orderTypes: opts?.orderTypes ?? ['MARKET', 'LIMIT'],
+    availability: {
+      analysis: true,
+      backtest: true,
+      paper: true,
+      live: opts?.availability?.live ?? false,
+      ...opts?.availability,
+    },
+    tradingStatus: opts?.tradingStatus ?? 'open',
+    base: opts?.base,
+    quote: opts?.quote,
+  };
+}
+
 export const INSTRUMENTS: Instrument[] = [
-  // Crypto -- Binance spot (live)
-  { symbol: 'BTCUSD', name: 'Bitcoin',            cls: 'crypto',    venue: 'BINANCE', digits: 1 },
-  { symbol: 'ETHUSD', name: 'Ethereum',           cls: 'crypto',    venue: 'BINANCE', digits: 2 },
-  { symbol: 'SOLUSD', name: 'Solana',             cls: 'crypto',    venue: 'BINANCE', digits: 2 },
-  { symbol: 'BNBUSD', name: 'BNB',                cls: 'crypto',    venue: 'BINANCE', digits: 2 },
-  { symbol: 'XRPUSD', name: 'XRP',                cls: 'crypto',    venue: 'BINANCE', digits: 4 },
+  // Crypto
+  mk('BTCUSD', 'Bitcoin / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'BTC', quote: 'USD', tickSize: 0.1, lotSize: 0.0001 }),
+  mk('ETHUSD', 'Ethereum / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'ETH', quote: 'USD', tickSize: 0.01, lotSize: 0.001 }),
+  mk('SOLUSD', 'Solana / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'SOL', quote: 'USD' }),
+  mk('BNBUSD', 'BNB / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'BNB', quote: 'USD' }),
+  mk('XRPUSD', 'XRP / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'XRP', quote: 'USD' }),
+  mk('ADAUSD', 'Cardano / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'ADA', quote: 'USD' }),
+  mk('DOGEUSD', 'Dogecoin / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'DOGE', quote: 'USD' }),
+  mk('AVAXUSD', 'Avalanche / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'AVAX', quote: 'USD' }),
+  mk('LINKUSD', 'Chainlink / US Dollar', 'crypto', 'binance', 'Binance Spot', { base: 'LINK', quote: 'USD' }),
 
-  // FX -- Yahoo Finance indicative (delayed)
-  { symbol: 'EURUSD', name: 'Euro / US Dollar',       cls: 'fx', venue: 'YAHOO', digits: 5 },
-  { symbol: 'GBPUSD', name: 'Sterling / US Dollar',   cls: 'fx', venue: 'YAHOO', digits: 5 },
-  { symbol: 'USDJPY', name: 'US Dollar / Yen',        cls: 'fx', venue: 'YAHOO', digits: 3 },
-  { symbol: 'AUDUSD', name: 'Australian / US Dollar', cls: 'fx', venue: 'YAHOO', digits: 5 },
-  { symbol: 'USDCHF', name: 'US Dollar / Franc',      cls: 'fx', venue: 'YAHOO', digits: 5 },
-  { symbol: 'USDCAD', name: 'US Dollar / Canadian',   cls: 'fx', venue: 'YAHOO', digits: 5 },
-  { symbol: 'NZDUSD', name: 'NZ Dollar / US Dollar',  cls: 'fx', venue: 'YAHOO', digits: 5 },
+  // Forex
+  mk('EURUSD', 'Euro / US Dollar', 'fx', 'frankfurter', 'ECB / Interbank', { base: 'EUR', quote: 'USD', tickSize: 0.0001, lotSize: 1000, minOrderSize: 1000 }),
+  mk('GBPUSD', 'British Pound / US Dollar', 'fx', 'frankfurter', 'Interbank', { base: 'GBP', quote: 'USD', tickSize: 0.0001 }),
+  mk('USDJPY', 'US Dollar / Japanese Yen', 'fx', 'frankfurter', 'Interbank', { base: 'USD', quote: 'JPY', tickSize: 0.01 }),
+  mk('AUDUSD', 'Australian Dollar / US Dollar', 'fx', 'frankfurter', 'Interbank', { base: 'AUD', quote: 'USD', tickSize: 0.0001 }),
+  mk('USDCAD', 'US Dollar / Canadian Dollar', 'fx', 'frankfurter', 'Interbank', { base: 'USD', quote: 'CAD', tickSize: 0.0001 }),
+  mk('NZDUSD', 'New Zealand Dollar / US Dollar', 'fx', 'frankfurter', 'Interbank', { base: 'NZD', quote: 'USD', tickSize: 0.0001 }),
+  mk('USDCHF', 'US Dollar / Swiss Franc', 'fx', 'frankfurter', 'Interbank', { base: 'USD', quote: 'CHF', tickSize: 0.0001 }),
+  mk('USDCNY', 'US Dollar / Chinese Yuan', 'fx', 'frankfurter', 'Interbank', { base: 'USD', quote: 'CNY', tickSize: 0.0001 }),
+  mk('EURGBP', 'Euro / British Pound', 'fx', 'frankfurter', 'Interbank', { base: 'EUR', quote: 'GBP', tickSize: 0.0001 }),
+  mk('EURJPY', 'Euro / Japanese Yen', 'fx', 'frankfurter', 'Interbank', { base: 'EUR', quote: 'JPY', tickSize: 0.01 }),
+  mk('GBPJPY', 'British Pound / Japanese Yen', 'fx', 'frankfurter', 'Interbank', { base: 'GBP', quote: 'JPY', tickSize: 0.01 }),
+  mk('USDNGN', 'US Dollar / Nigerian Naira', 'fx', 'frankfurter', 'Interbank', { base: 'USD', quote: 'NGN', tickSize: 0.1 }),
+  mk('USDZAR', 'US Dollar / South African Rand', 'fx', 'frankfurter', 'Interbank', { base: 'USD', quote: 'ZAR', tickSize: 0.001 }),
 
-  // Equities -- Yahoo Finance indicative (delayed)
-  { symbol: 'AAPL', name: 'Apple Inc.',           cls: 'equity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'NVDA', name: 'NVIDIA Corp.',         cls: 'equity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'MSFT', name: 'Microsoft Corp.',      cls: 'equity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'GOOGL', name: 'Alphabet Inc.',       cls: 'equity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'AMZN', name: 'Amazon.com Inc.',      cls: 'equity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'TSLA', name: 'Tesla Inc.',           cls: 'equity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'META', name: 'Meta Platforms Inc.',  cls: 'equity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'JPM',  name: 'JPMorgan Chase & Co.', cls: 'equity', venue: 'YAHOO', digits: 2 },
+  // Commodities
+  mk('XAUUSD', 'Gold / US Dollar', 'commodity', 'yahoo', 'COMEX / Spot', { base: 'XAU', quote: 'USD', tickSize: 0.1 }),
+  mk('XAGUSD', 'Silver / US Dollar', 'commodity', 'yahoo', 'COMEX / Spot', { base: 'XAG', quote: 'USD', tickSize: 0.01 }),
+  mk('XPTUSD', 'Platinum / US Dollar', 'commodity', 'yahoo', 'NYMEX', { base: 'XPT', quote: 'USD', tickSize: 0.1 }),
+  mk('XPDUSD', 'Palladium / US Dollar', 'commodity', 'yahoo', 'NYMEX', { base: 'XPD', quote: 'USD', tickSize: 0.1 }),
+  mk('USOIL', 'WTI Crude Oil', 'commodity', 'yahoo', 'NYMEX', { base: 'CL', quote: 'USD', tickSize: 0.01 }),
+  mk('UKOIL', 'Brent Crude Oil', 'commodity', 'yahoo', 'ICE', { base: 'BRN', quote: 'USD', tickSize: 0.01 }),
+  mk('NATGAS', 'Natural Gas', 'commodity', 'yahoo', 'NYMEX', { tickSize: 0.001 }),
+  mk('COPPER', 'Copper', 'commodity', 'yahoo', 'COMEX', { tickSize: 0.001 }),
+  mk('CORN', 'Corn', 'commodity', 'yahoo', 'CBOT', { tickSize: 0.01 }),
+  mk('WHEAT', 'Wheat', 'commodity', 'yahoo', 'CBOT', { tickSize: 0.01 }),
 
-  // Commodities -- Yahoo Finance futures proxies (delayed)
-  { symbol: 'XAUUSD', name: 'Gold Futures (COMEX)',    cls: 'commodity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'XAGUSD', name: 'Silver Futures (COMEX)',  cls: 'commodity', venue: 'YAHOO', digits: 3 },
-  { symbol: 'WTI',    name: 'Crude Oil WTI (NYMEX)',   cls: 'commodity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'BRENT',  name: 'Brent Crude (ICE)',       cls: 'commodity', venue: 'YAHOO', digits: 2 },
-  { symbol: 'NATGAS', name: 'Natural Gas (NYMEX)',     cls: 'commodity', venue: 'YAHOO', digits: 3 },
+  // Indices
+  mk('SPX', 'S&P 500 Index', 'index', 'yahoo', 'CBOE / US', { tickSize: 0.1, tradingHours: 'Mon-Fri 09:30-16:00 ET' }),
+  mk('NDX', 'Nasdaq 100 Index', 'index', 'yahoo', 'NASDAQ', { tickSize: 0.1, tradingHours: 'Mon-Fri 09:30-16:00 ET' }),
+  mk('DJI', 'Dow Jones Industrial Average', 'index', 'yahoo', 'NYSE', { tickSize: 1 }),
+  mk('RUT', 'Russell 2000 Index', 'index', 'yahoo', 'CBOE', { tickSize: 0.1 }),
+  mk('VIX', 'S&P 500 Volatility Index', 'index', 'yahoo', 'CBOE', { tickSize: 0.01 }),
+  mk('FTSE', 'FTSE 100 Index', 'index', 'yahoo', 'LSE', { tickSize: 0.1 }),
+  mk('DAX', 'DAX 40 Index', 'index', 'yahoo', 'XETRA', { tickSize: 0.1 }),
+  mk('N225', 'Nikkei 225 Index', 'index', 'yahoo', 'TSE', { tickSize: 1 }),
+  mk('JSE', 'JSE All Share Index', 'index', 'yahoo', 'JSE', { tickSize: 1 }),
+  mk('NGX30', 'NGX 30 Index', 'index', 'yahoo', 'NGX', { tickSize: 1 }),
 
-  // Indices -- Yahoo Finance indicative (delayed)
-  { symbol: 'SPX',  name: 'S&P 500 Index',          cls: 'index', venue: 'YAHOO', digits: 2 },
-  { symbol: 'NDX',  name: 'Nasdaq 100 Index',       cls: 'index', venue: 'YAHOO', digits: 2 },
-  { symbol: 'DJI',  name: 'Dow Jones Industrial',   cls: 'index', venue: 'YAHOO', digits: 2 },
-  { symbol: 'VIX',  name: 'CBOE Volatility Index',  cls: 'index', venue: 'YAHOO', digits: 2 },
-  { symbol: 'FTSE', name: 'FTSE 100 Index',         cls: 'index', venue: 'YAHOO', digits: 2 },
-  { symbol: 'DAX',  name: 'DAX Index',              cls: 'index', venue: 'YAHOO', digits: 2 },
-  { symbol: 'NKY',  name: 'Nikkei 225',             cls: 'index', venue: 'YAHOO', digits: 2 },
-  { symbol: 'HSI',  name: 'Hang Seng Index',        cls: 'index', venue: 'YAHOO', digits: 2 },
+  // Equities (US / Europe / Asia / Africa)
+  mk('AAPL', 'Apple Inc.', 'equity', 'yahoo', 'NASDAQ'),
+  mk('MSFT', 'Microsoft Corp.', 'equity', 'yahoo', 'NASDAQ'),
+  mk('NVDA', 'NVIDIA Corp.', 'equity', 'yahoo', 'NASDAQ'),
+  mk('TSLA', 'Tesla Inc.', 'equity', 'yahoo', 'NASDAQ'),
+  mk('AMZN', 'Amazon.com Inc.', 'equity', 'yahoo', 'NASDAQ'),
+  mk('GOOGL', 'Alphabet Inc.', 'equity', 'yahoo', 'NASDAQ'),
+  mk('META', 'Meta Platforms Inc.', 'equity', 'yahoo', 'NASDAQ'),
+  mk('JPM', 'JPMorgan Chase & Co.', 'equity', 'yahoo', 'NYSE'),
+  mk('XOM', 'Exxon Mobil Corp.', 'equity', 'yahoo', 'NYSE'),
+  mk('JNJ', 'Johnson & Johnson', 'equity', 'yahoo', 'NYSE'),
+  mk('SAP', 'SAP SE', 'equity', 'yahoo', 'XETRA'),
+  mk('ASML', 'ASML Holding N.V.', 'equity', 'yahoo', 'Euronext'),
+  mk('SONY', 'Sony Group Corp.', 'equity', 'yahoo', 'TSE'),
+  mk('TM', 'Toyota Motor Corp.', 'equity', 'yahoo', 'TSE'),
+  mk('DANGCEM', 'Dangote Cement Plc', 'equity', 'yahoo', 'NGX'),
+  mk('GTCO', 'Guaranty Trust Holding Co.', 'equity', 'yahoo', 'NGX'),
+  mk('MTNN', 'MTN Nigeria Communications', 'equity', 'yahoo', 'NGX'),
+  mk('NESTLE', 'Nestle Nigeria Plc', 'equity', 'yahoo', 'NGX'),
 ];
 
 export const INSTRUMENT_BY_SYMBOL: Record<string, Instrument> = Object.fromEntries(
   INSTRUMENTS.map((i) => [i.symbol, i]),
 );
+
+export function getInstrumentBySymbol(symbol: string): Instrument | undefined {
+  return INSTRUMENT_BY_SYMBOL[symbol.toUpperCase()];
+}
+
+export function listInstruments(filter?: { category?: MarketCategory; q?: string; mode?: 'analysis' | 'backtest' | 'paper' | 'live' }): Instrument[] {
+  let list = INSTRUMENTS;
+  if (filter?.category) list = list.filter((i) => i.category === filter.category);
+  if (filter?.mode) { const m = filter.mode; list = list.filter((i) => i.availability[m]); }
+  if (filter?.q) {
+    const q = filter.q.toUpperCase();
+    list = list.filter((i) => i.symbol.toUpperCase().includes(q) || i.name.toUpperCase().includes(q));
+  }
+  return list;
+}

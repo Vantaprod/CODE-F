@@ -193,7 +193,7 @@ function initSchema(db: DatabaseSync) {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('trading_mode', 'observe', ?)`).run(now);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('kill_switch_state', 'ARMED', ?)`).run(now);
 
-  // Phase 6C ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â sessions table for revocation tracking
+  // Phase 6C ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â sessions table for revocation tracking
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -339,6 +339,9 @@ function initSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(key_prefix);
     CREATE INDEX IF NOT EXISTS idx_api_keys_revoked ON api_keys(revoked_at);
   `);
+
+  // Phase 6R: role column on api_keys for role-based API key auth
+  try { db.exec("ALTER TABLE api_keys ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer'"); } catch {}
 }
 
 export function getSetting(key: string): string | null {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireRole } from '@/server/auth';
+import { requireRoleOrApiKey } from '@/server/auth';
 import { logAudit } from '@/server/audit';
 import { getDb } from '@/server/db';
 
@@ -9,7 +9,7 @@ export async function PATCH(
   req: NextRequest,
   ctx: { params: { id: string } },
 ) {
-  const auth = requireRole(req, ['trader', 'admin']);
+  const auth = requireRoleOrApiKey(req, ['trader', 'admin']);
   if (!auth.ok) return auth.error;
   try {
     const body = await req.json();
@@ -48,7 +48,7 @@ export async function DELETE(
   req: NextRequest,
   ctx: { params: { id: string } },
 ) {
-  const auth = requireRole(req, ['trader', 'admin']);
+  const auth = requireRoleOrApiKey(req, ['trader', 'admin']);
   if (!auth.ok) return auth.error;
   try {
     const id = ctx.params.id;

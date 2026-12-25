@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { submitOrder } from '@/server/orders';
 import { rateLimit } from '@/server/rate-limit';
-import { requireRole } from '@/server/auth';
+import { requireRoleOrApiKey } from '@/server/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  const auth = requireRole(req, ['trader', 'admin']);
+  const auth = requireRoleOrApiKey(req, ['trader', 'admin']);
   if (!auth.ok) return auth.error;
   const actor = auth.actor;
   try {

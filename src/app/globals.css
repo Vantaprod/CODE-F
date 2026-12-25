@@ -316,3 +316,29 @@
   }
   .cf-hud-log-inner { transform: none !important; }
 }
+/* XYROX-F theme override — deep navy, electric blue, cyan accents */
+:root, .dark {
+  --bg0: #050b18;
+  --bg1: #0a1428;
+  --bg2: #0f1d38;
+  --line: #1e335c;
+  --t0: #f8fafc;
+  --t1: #cbd5e1;
+  --t2: #7c93b8;
+  --accent: #2563eb;
+  --pos: #10b981;
+  --neg: #f43f5e;
+  --warn: #f59e0b;
+  --cf-bg0: #050b18;
+  --cf-bg1: #0a1428;
+  --cf-bg2: #0f1d38;
+  --cf-line: #1e335c;
+  --cf-t0: #f8fafc;
+  --cf-t1: #cbd5e1;
+  --cf-t2: #7c93b8;
+  --cf-accent: #38bdf8;
+}
+body {
+  background-color: #050b18;
+  background-image: radial-gradient(circle at 20% 0%, rgba(37, 99, 235, 0.12), transparent 40%), radial-gradient(circle at 80% 10%, rgba(6, 182, 212, 0.08), transparent 35%);
+}

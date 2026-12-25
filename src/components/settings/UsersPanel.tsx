@@ -41,6 +41,7 @@ export function UsersPanel() {
 
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [newRole, setNewRole] = useState<Role>('viewer');
   const [creating, setCreating] = useState(false);
 
@@ -69,8 +70,19 @@ export function UsersPanel() {
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCreating(true);
     setFeedback(null);
+    if (newUsername.trim().length < 2) {
+      setFeedback({ ok: false, message: 'Username must be at least 2 characters' });
+      return;
+    }
+    if (newPassword.length < 8) {
+      setFeedback({
+        ok: false,
+        message: 'Password must be at least 8 characters (currently ' + newPassword.length + ')',
+      });
+      return;
+    }
+    setCreating(true);
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
@@ -87,6 +99,7 @@ export function UsersPanel() {
         });
         setNewUsername('');
         setNewPassword('');
+        setShowPassword(false);
         setNewRole('viewer');
         await load();
       } else {
@@ -150,6 +163,8 @@ export function UsersPanel() {
   if (!visible) return null;
 
   const isFirst = !loading && users.length === 0;
+  const pwOk = newPassword.length >= 8;
+  const formOk = newUsername.trim().length >= 2 && newPassword.length > 0;
 
   return (
     <Panel
@@ -177,7 +192,7 @@ export function UsersPanel() {
         </div>
       ) : null}
 
-      <form onSubmit={create} className="mb-3 grid gap-2 border border-line bg-bg1 p-2 md:grid-cols-[1fr_1fr_140px_auto]">
+      <form onSubmit={create} className="mb-3 grid gap-2 border border-line bg-bg1 p-2 md:grid-cols-[1fr_1fr_160px_auto]">
         <div>
           <label className="cf-label text-2xs">Username</label>
           <input
@@ -189,14 +204,27 @@ export function UsersPanel() {
           />
         </div>
         <div>
-          <label className="cf-label text-2xs">Password (min 8)</label>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0"
-            autoComplete="new-password"
-          />
+          <label className="cf-label text-2xs">
+            Password <span className={pwOk ? 'text-pos' : 'text-warn'}>({newPassword.length}/8 min)</span>
+          </label>
+          <div className="relative mt-0.5">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="cf-focus w-full border border-line bg-bg2 px-2 py-1 pr-8 text-xs text-t0"
+              autoComplete="new-password"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              title={showPassword ? 'Hide password' : 'Show password'}
+              className="cf-focus absolute inset-y-0 right-0 flex w-7 items-center justify-center text-t2 hover:text-t0"
+            >
+              {showPassword ? '◉' : '◎'}
+            </button>
+          </div>
         </div>
         <div>
           <label className="cf-label text-2xs">Role</label>
@@ -212,8 +240,8 @@ export function UsersPanel() {
         <div className="flex items-end">
           <button
             type="submit"
-            disabled={creating || newUsername.trim().length < 2 || newPassword.length < 8}
-            className="cf-focus w-full border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50"
+            disabled={creating || !formOk}
+            className="cf-focus w-full border border-accent bg-accent/10 px-3 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50"
           >
             {creating ? '...' : 'CREATE'}
           </button>
