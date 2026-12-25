@@ -1,16 +1,24 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Panel, Badge } from '@/components/ui/primitives';
+import { Dropdown } from '@/components/ui/Dropdown';
 import { cn, fmtPrice, fmtPct } from '@/lib/format';
 import { INSTRUMENTS, INSTRUMENT_BY_SYMBOL } from '@/lib/instruments';
 
 type Candle = { t?: any; time?: any; o: number; h: number; l: number; c: number; v?: number };
 type Quote = { symbol: string; last: number; changePct?: number };
-type OrderBook = { bids?: [number, number][]; asks?: [number, number][]; bidsList?: { price: number; size: number }[]; asksList?: { price: number; size: number }[] };
+type OrderBook = { bids?: any[]; asks?: any[]; bidsList?: any[]; asksList?: any[] };
 
-const TFS = ['1m', '5m', '15m', '1h', '4h', '1d'];
 const LAYOUTS = ['Default', 'Scalping', 'Swing', 'Multi-Chart'] as const;
+
+function availableTimeframes(symbol: string): string[] {
+  const inst = INSTRUMENT_BY_SYMBOL[symbol];
+  if (inst?.cls === 'crypto') {
+    return ['5s', '15s', '20s', '30s', '1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M', '1y'];
+  }
+  return ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M', '1y'];
+}
 
 async function getJson(url: string): Promise<any> {
   try { const r = await fetch(url, { cache: 'no-store' }); return await r.json(); } catch { return null; }
@@ -19,7 +27,7 @@ async function getJson(url: string): Promise<any> {
 function ChartSvg({ candles, showSma, showBB, digits }: { candles: Candle[]; showSma: boolean; showBB: boolean; digits: number }) {
   const W = 760, H = 320, PAD = 24;
   const data = candles.slice(-120);
-  if (data.length < 2) return <div className="flex h-56 items-center justify-center text-xs text-t2">Waiting for candlesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦</div>;
+  if (data.length < 2) return <div className="flex h-56 items-center justify-center text-xs text-t2">Waiting for candles...</div>;
   const closes = data.map((c) => c.c);
   const sma20 = closes.map((_, i) => {
     if (i < 19) return null;
@@ -88,6 +96,18 @@ function ChartSvg({ candles, showSma, showBB, digits }: { candles: Candle[]; sho
   );
 }
 
+const SYMBOL_OPTIONS = INSTRUMENTS.map((i) => ({
+  value: i.symbol,
+  label: i.symbol + ' - ' + i.name,
+  sublabel: i.cls,
+}));
+
+const SYMBOL2_OPTIONS = INSTRUMENTS.slice(0, 20).map((i) => ({
+  value: i.symbol,
+  label: i.symbol,
+  sublabel: i.cls,
+}));
+
 export default function TerminalPage() {
   const [symbol, setSymbol] = useState('BTCUSD');
   const [tf, setTf] = useState('1h');
@@ -123,6 +143,14 @@ export default function TerminalPage() {
 
   const inst = INSTRUMENT_BY_SYMBOL[symbol];
   const digits = inst?.digits ?? 2;
+  const tfs = availableTimeframes(symbol);
+
+  useEffect(() => {
+    if (!tfs.includes(tf)) {
+      setTf(tfs.includes('1h') ? '1h' : tfs[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol]);
 
   const load = async () => {
     const c = await getJson('/api/candles?symbol=' + symbol + '&tf=' + tf + '&limit=200');
@@ -142,7 +170,8 @@ export default function TerminalPage() {
     setPositions(acct?.data?.positions ?? acct?.positions ?? []);
     setOrders(acct?.data?.orders ?? acct?.orders ?? []);
     const tr = await getJson('/api/trades');
-    setTrades(tr?.data?.trades ?? tr?.trades ?? (Array.isArray(tr?.data) ? tr.data : []));
+    const trArr = tr?.data?.trades ?? tr?.trades ?? (Array.isArray(tr?.data) ? tr.data : []);
+    setTrades(Array.isArray(trArr) ? trArr : []);
   };
 
   useEffect(() => { load(); const t = setInterval(load, 2000); return () => clearInterval(t); }, [symbol, tf, multiChart, symbol2]);
@@ -204,13 +233,18 @@ export default function TerminalPage() {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 border-b border-line pb-2">
         <div>
-          <div className="cf-label text-2xs text-t2">XYROX-F ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· TRADING TERMINAL</div>
-          <div className="flex items-center gap-2">
-            <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="cf-focus border border-line bg-bg2 px-2 py-1 text-xs text-t0">
-              {INSTRUMENTS.map((i) => <option key={i.symbol} value={i.symbol}>{i.symbol} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {i.name}</option>)}
-            </select>
-            <div className="flex gap-1">
-              {TFS.map((t) => (
+          <div className="cf-label text-2xs text-t2">XYROX-F - TRADING TERMINAL</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Dropdown
+              value={symbol}
+              options={SYMBOL_OPTIONS}
+              onChange={setSymbol}
+              ariaLabel="Symbol"
+              width={320}
+              className="min-w-[260px]"
+            />
+            <div className="flex flex-wrap gap-1">
+              {tfs.map((t) => (
                 <button key={t} type="button" onClick={() => setTf(t)} className={cn('cf-focus border px-2 py-1 text-2xs', tf === t ? 'border-accent bg-accent/10 text-accent' : 'border-line text-t2 hover:text-t0')}>{t}</button>
               ))}
             </div>
@@ -273,7 +307,7 @@ export default function TerminalPage() {
                 <div className={cn('border px-2 py-1 text-2xs', orderFeedback.ok ? 'border-pos/50 bg-pos/10 text-pos' : 'border-neg/50 bg-neg/10 text-neg')}>{orderFeedback.message}</div>
               ) : null}
               <button type="submit" disabled={submitting} className="cf-focus w-full border border-accent bg-accent/10 py-1.5 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50">
-                {submitting ? 'SUBMITTINGÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦' : side + ' ' + symbol}
+                {submitting ? 'SUBMITTING...' : side + ' ' + symbol}
               </button>
             </form>
           </Panel>
@@ -285,7 +319,7 @@ export default function TerminalPage() {
         />
 
         <div className="min-w-0 flex-1">
-          <Panel density="tight" title={symbol + ' ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + tf + (quote?.last != null ? ' ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + fmtPrice(quote.last, digits) + (quote.changePct != null ? ' (' + fmtPct(quote.changePct) + ')' : '') : '')}>
+          <Panel density="tight" title={symbol + ' - ' + tf + (quote?.last != null ? ' - ' + fmtPrice(quote.last, digits) + (quote.changePct != null ? ' (' + fmtPct(quote.changePct) + ')' : '') : '')}>
             <div className={multiChart ? 'grid grid-cols-2 gap-2' : ''}>
               <div className="border border-line bg-bg1">
                 <ChartSvg candles={candles} showSma={showSma} showBB={showBB} digits={digits} />
@@ -293,9 +327,13 @@ export default function TerminalPage() {
               {multiChart ? (
                 <div className="border border-line bg-bg1">
                   <div className="flex items-center justify-between p-2">
-                    <select value={symbol2} onChange={(e) => setSymbol2(e.target.value)} className="cf-focus border border-line bg-bg2 px-2 py-1 text-2xs text-t0">
-                      {INSTRUMENTS.slice(0, 20).map((i) => <option key={i.symbol} value={i.symbol}>{i.symbol}</option>)}
-                    </select>
+                    <Dropdown
+                      value={symbol2}
+                      options={SYMBOL2_OPTIONS}
+                      onChange={setSymbol2}
+                      ariaLabel="Second symbol"
+                      width={200}
+                    />
                   </div>
                   <ChartSvg candles={candles2} showSma={showSma} showBB={showBB} digits={INSTRUMENT_BY_SYMBOL[symbol2]?.digits ?? 2} />
                 </div>
@@ -325,8 +363,8 @@ export default function TerminalPage() {
                         <tr key={i} className="border-b border-line/60">
                           <td className="px-2 py-1 text-t0">{p.symbol}</td>
                           <td className="px-2 py-1 text-right cf-num">{p.qty}</td>
-                          <td className="px-2 py-1 text-right cf-num text-t2">{p.avgPrice != null ? fmtPrice(p.avgPrice, d) : 'ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â'}</td>
-                          <td className={cn('px-2 py-1 text-right cf-num', pnl >= 0 ? 'text-pos' : 'text-neg')}>{pnl ? fmtPrice(pnl) : 'ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â'}</td>
+                          <td className="px-2 py-1 text-right cf-num text-t2">{p.avgPrice != null ? fmtPrice(p.avgPrice, d) : '-'}</td>
+                          <td className={cn('px-2 py-1 text-right cf-num', pnl >= 0 ? 'text-pos' : 'text-neg')}>{pnl ? fmtPrice(pnl) : '-'}</td>
                         </tr>
                       );
                     })}
@@ -343,7 +381,7 @@ export default function TerminalPage() {
               </div>
             ) : null}
 
-                        {tab === 'history' ? (
+            {tab === 'history' ? (
               <div className="mt-2 overflow-x-auto">
                 {trades.length === 0 ? <div className="text-xs text-t2">No trades yet.</div> : (
                   <table className="w-full border-collapse text-xs">
@@ -361,12 +399,12 @@ export default function TerminalPage() {
                         const pnl = t.pnl ?? t.realizedPnl ?? null;
                         return (
                           <tr key={t.id ?? i} className="border-b border-line/60">
-                            <td className="px-2 py-1 cf-num text-2xs text-t2">{t.created_at ?? t.time ?? '—'}</td>
+                            <td className="px-2 py-1 cf-num text-2xs text-t2">{t.created_at ?? t.time ?? '-'}</td>
                             <td className="px-2 py-1 text-t0">{t.symbol}</td>
-                            <td className="px-2 py-1 text-t2">{t.side ?? '—'}</td>
-                            <td className="px-2 py-1 text-right cf-num">{t.qty ?? '—'}</td>
-                            <td className="px-2 py-1 text-right cf-num text-t2">{t.price != null ? fmtPrice(t.price, d) : '—'}</td>
-                            <td className={cn('px-2 py-1 text-right cf-num', (pnl ?? 0) >= 0 ? 'text-pos' : 'text-neg')}>{pnl != null ? fmtPrice(pnl) : '—'}</td>
+                            <td className="px-2 py-1 text-t2">{t.side ?? '-'}</td>
+                            <td className="px-2 py-1 text-right cf-num">{t.qty ?? '-'}</td>
+                            <td className="px-2 py-1 text-right cf-num text-t2">{t.price != null ? fmtPrice(t.price, d) : '-'}</td>
+                            <td className={cn('px-2 py-1 text-right cf-num', (pnl ?? 0) >= 0 ? 'text-pos' : 'text-neg')}>{pnl != null ? fmtPrice(pnl) : '-'}</td>
                           </tr>
                         );
                       })}
@@ -396,7 +434,7 @@ export default function TerminalPage() {
                   </div>
                 );
               })}
-              <div className="border-y border-line py-1 text-center cf-num text-2xs text-t0">{quote?.last != null ? fmtPrice(quote.last, digits) : 'ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â'}</div>
+              <div className="border-y border-line py-1 text-center cf-num text-2xs text-t0">{quote?.last != null ? fmtPrice(quote.last, digits) : '-'}</div>
               {bids.map((row, i) => {
                 const price = Array.isArray(row) ? row[0] : (row as any).price;
                 const size = Array.isArray(row) ? row[1] : (row as any).size;

@@ -158,7 +158,7 @@ function EventDetail({ event, onBack }: { event: IntelEvent; onBack: () => void 
         </div>
         <h2 className="mt-2 text-sm font-semibold leading-snug text-t0">{event.headline}</h2>
         <p className="mt-1 text-2xs text-t2">
-          {event.country} · {centre?.exchange ?? 'Unknown venue'} · {centre?.name ?? ''}
+          {event.country} - {centre?.exchange ?? 'Unknown venue'} - {centre?.name ?? ''}
         </p>
       </div>
 
@@ -334,7 +334,7 @@ export default function IntelligencePage() {
 
         <Panel
           title="Global financial intelligence map"
-          subtitle="50m world geometry · scroll wheel zoom · drag pan · click markers"
+          subtitle="50m world geometry - scroll wheel zoom - drag pan - click markers"
           right={<Badge tone="warn">EVENTS SIMULATED</Badge>}
           className="min-h-0"
           bodyClassName="!p-0 !overflow-hidden"
@@ -379,7 +379,7 @@ export default function IntelligencePage() {
                     </div>
                     <div className="mt-1 text-xs leading-snug text-t0">{e.headline}</div>
                     <div className="mt-0.5 text-2xs text-t2">
-                      {e.country} · {fmtTime(e.publishedAt)}
+                      {e.country} - {fmtTime(e.publishedAt)}
                     </div>
                   </button>
                 </li>

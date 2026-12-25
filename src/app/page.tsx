@@ -97,7 +97,7 @@ export default function CommandCenterPage() {
       return;
     }
     if (head === 'status') {
-      const eq = account?.equity ?? account?.cash ?? '—';
+      const eq = account?.equity ?? account?.cash ?? '-';
       setCmdHistory((h) => [...h, 'equity: ' + eq + ' | positions: ' + positions.length + ' | deployments: ' + deployments.length]);
       return;
     }
@@ -157,20 +157,20 @@ export default function CommandCenterPage() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
         <div>
-          <div className="cf-label text-2xs text-t2">XYROX-F · COMMAND CENTER</div>
+          <div className="cf-label text-2xs text-t2">XYROX-F - COMMAND CENTER</div>
           <h1 className="text-lg font-semibold text-t0">Operational Intelligence</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={autonomousEnabled ? 'pos' : 'warn'}>AUTONOMOUS · {autonomousEnabled ? 'ACTIVE' : 'PAUSED'}</Badge>
+          <Badge tone={autonomousEnabled ? 'pos' : 'warn'}>AUTONOMOUS - {autonomousEnabled ? 'ACTIVE' : 'PAUSED'}</Badge>
           <Link href="/terminal" className="cf-focus border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20">Open Terminal</Link>
           <Link href="/autonomous" className="cf-focus border border-line px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-t1 hover:text-t0">Autonomous</Link>
         </div>
       </div>
 
       <div className="grid gap-2 md:grid-cols-6">
-        <Panel density="tight" title="Total Equity"><div className="cf-num text-lg text-t0">{equity != null ? fmtPrice(equity) : '—'}</div></Panel>
-        <Panel density="tight" title="Available Capital"><div className="cf-num text-lg text-t0">{account?.cash != null ? fmtPrice(account.cash) : '—'}</div></Panel>
-        <Panel density="tight" title="Daily P&L"><div className={cn('cf-num text-lg', totalPnl >= 0 ? 'text-pos' : 'text-neg')}>{totalPnl !== 0 ? fmtPrice(totalPnl) : '—'}</div></Panel>
+        <Panel density="tight" title="Total Equity"><div className="cf-num text-lg text-t0">{equity != null ? fmtPrice(equity) : '-'}</div></Panel>
+        <Panel density="tight" title="Available Capital"><div className="cf-num text-lg text-t0">{account?.cash != null ? fmtPrice(account.cash) : '-'}</div></Panel>
+        <Panel density="tight" title="Daily P&L"><div className={cn('cf-num text-lg', totalPnl >= 0 ? 'text-pos' : 'text-neg')}>{totalPnl !== 0 ? fmtPrice(totalPnl) : '-'}</div></Panel>
         <Panel density="tight" title="Active Strategies"><div className="cf-num text-lg text-t0">{deployments.length}</div></Panel>
         <Panel density="tight" title="Open Positions"><div className="cf-num text-lg text-t0">{positions.length}</div></Panel>
         <Panel density="tight" title="System"><div className="text-lg"><Badge tone={autonomousEnabled ? 'pos' : 'warn'}>{autonomousEnabled ? 'LIVE' : 'PAUSED'}</Badge></div></Panel>
@@ -186,7 +186,7 @@ export default function CommandCenterPage() {
                 return (
                   <div key={sym} className="border border-line bg-bg1 p-2">
                     <div className="cf-label text-2xs text-t2">{sym}</div>
-                    <div className="cf-num text-sm text-t0">{q?.last != null ? fmtPrice(q.last) : '—'}</div>
+                    <div className="cf-num text-sm text-t0">{q?.last != null ? fmtPrice(q.last) : '-'}</div>
                     <div className={cn('cf-num text-2xs', up ? 'text-pos' : 'text-neg')}>
                       {q?.changePct != null ? fmtPct(q.changePct) : ''}
                     </div>
@@ -217,11 +217,11 @@ export default function CommandCenterPage() {
                       return (
                         <tr key={i} className="border-b border-line/60">
                           <td className="px-2 py-1 text-t0">{p.symbol}</td>
-                          <td className="px-2 py-1 text-t2">{p.side ?? '—'}</td>
+                          <td className="px-2 py-1 text-t2">{p.side ?? '-'}</td>
                           <td className="px-2 py-1 text-right cf-num">{p.qty}</td>
-                          <td className="px-2 py-1 text-right cf-num text-t2">{avg ? fmtPrice(avg, d) : '—'}</td>
-                          <td className="px-2 py-1 text-right cf-num text-t1">{mark != null ? fmtPrice(mark, d) : '—'}</td>
-                          <td className={cn('px-2 py-1 text-right cf-num', pnl >= 0 ? 'text-pos' : 'text-neg')}>{pnl ? fmtPrice(pnl) : '—'}</td>
+                          <td className="px-2 py-1 text-right cf-num text-t2">{avg ? fmtPrice(avg, d) : '-'}</td>
+                          <td className="px-2 py-1 text-right cf-num text-t1">{mark != null ? fmtPrice(mark, d) : '-'}</td>
+                          <td className={cn('px-2 py-1 text-right cf-num', pnl >= 0 ? 'text-pos' : 'text-neg')}>{pnl ? fmtPrice(pnl) : '-'}</td>
                         </tr>
                       );
                     })}
@@ -295,7 +295,7 @@ export default function CommandCenterPage() {
                     <div key={s.symbol} className="flex items-center justify-between text-2xs">
                       <span className="text-t1">{s.label}</span>
                       <span className={cn('cf-num', (s.changePct ?? 0) >= 0 ? 'text-pos' : 'text-neg')}>
-                        {s.price != null ? fmtPrice(s.price) : '—'}
+                        {s.price != null ? fmtPrice(s.price) : '-'}
                       </span>
                     </div>
                   ))}

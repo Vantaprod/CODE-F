@@ -74,7 +74,7 @@ export function ApiKeysPanel() {
           role: body.data.key.role || role,
           plaintext: body.data.plaintextKey,
         });
-        setFeedback({ ok: true, message: 'API key created. Copy it now — it will not be shown again.' });
+        setFeedback({ ok: true, message: 'API key created. Copy it now - it will not be shown again.' });
         setName('');
         setRole('viewer');
         await load();
@@ -121,7 +121,7 @@ export function ApiKeysPanel() {
 
   const copyKey = async (val: string) => {
     try { await navigator.clipboard.writeText(val); setFeedback({ ok: true, message: 'Copied to clipboard.' }); }
-    catch { setFeedback({ ok: false, message: 'Copy failed — select manually.' }); }
+    catch { setFeedback({ ok: false, message: 'Copy failed - select manually.' }); }
   };
 
   if (!visible) return null;
@@ -129,7 +129,7 @@ export function ApiKeysPanel() {
   return (
     <Panel
       title="API keys"
-      subtitle={loading ? 'Loading...' : keys.length + ' key(s) · encrypted at rest (AES-256-GCM)'}
+      subtitle={loading ? 'Loading...' : keys.length + ' key(s) - encrypted at rest (AES-256-GCM)'}
       density="tight"
     >
       {feedback ? (
@@ -157,7 +157,7 @@ export function ApiKeysPanel() {
 
       {newKey ? (
         <div className="mb-3 border border-warn/60 bg-warn/10 p-2">
-          <div className="cf-label mb-1 text-warn">Save this API key now — shown once</div>
+          <div className="cf-label mb-1 text-warn">Save this API key now - shown once</div>
           <div className="flex items-center gap-2">
             <code className="flex-1 border border-line bg-bg2 px-2 py-1 cf-num text-xs text-t0 break-all">
               {newKey.plaintext}
@@ -171,7 +171,7 @@ export function ApiKeysPanel() {
             </button>
           </div>
           <div className="mt-2 flex items-center gap-2">
-            <span className="text-2xs text-t2">Name: {newKey.name} · Role: {newKey.role}</span>
+            <span className="text-2xs text-t2">Name: {newKey.name} - Role: {newKey.role}</span>
             <button
               type="button"
               onClick={() => setNewKey(null)}
@@ -246,13 +246,13 @@ export function ApiKeysPanel() {
               {keys.map((k) => (
                 <tr key={k.id} className="border-b border-line/60">
                   <td className="px-2 py-1 font-semibold text-t0">{k.name}</td>
-                  <td className="px-2 py-1 cf-num text-2xs text-t1">{k.key_prefix}…</td>
+                  <td className="px-2 py-1 cf-num text-2xs text-t1">{k.key_prefix}...</td>
                   <td className="px-2 py-1">
                     <Badge tone={k.role === 'admin' ? 'accent' : k.role === 'risk_officer' ? 'warn' : k.role === 'trader' ? 'pos' : 'muted'}>{k.role}</Badge>
                   </td>
                   <td className="px-2 py-1 cf-num text-2xs text-t2">{fmtTime(k.created_at)}</td>
                   <td className="px-2 py-1 text-2xs text-t2">{k.created_by}</td>
-                  <td className="px-2 py-1 cf-num text-2xs text-t2">{k.last_used_at ? fmtTime(k.last_used_at) : '—'}</td>
+                  <td className="px-2 py-1 cf-num text-2xs text-t2">{k.last_used_at ? fmtTime(k.last_used_at) : '-'}</td>
                   <td className="px-2 py-1">
                     <Badge tone={k.revoked_at ? 'neg' : 'pos'}>{k.revoked_at ? 'REVOKED' : 'ACTIVE'}</Badge>
                   </td>

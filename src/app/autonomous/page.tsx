@@ -189,7 +189,7 @@ export default function AutonomousPage() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
         <div>
-          <div className="cf-label text-2xs text-t2">XYROX-F · AUTONOMOUS TRADING</div>
+          <div className="cf-label text-2xs text-t2">XYROX-F - AUTONOMOUS TRADING</div>
           <h1 className="text-lg font-semibold text-t0">Autonomous Intelligence Workspace</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -212,7 +212,7 @@ export default function AutonomousPage() {
       </div>
 
       <div className="grid gap-2 md:grid-cols-4">
-        <Panel density="tight" title="Capital"><div className="cf-num text-lg text-t0">{equity != null ? fmtPrice(equity) : '—'}</div></Panel>
+        <Panel density="tight" title="Capital"><div className="cf-num text-lg text-t0">{equity != null ? fmtPrice(equity) : '-'}</div></Panel>
         <Panel density="tight" title="Open positions"><div className="cf-num text-lg text-t0">{positions.length}</div></Panel>
         <Panel density="tight" title="Active strategies"><div className="cf-num text-lg text-t0">{deployments.length}</div></Panel>
         <Panel density="tight" title="Analysis runs (session)"><div className="cf-num text-lg text-t0">{runs.length}</div></Panel>
@@ -261,8 +261,8 @@ export default function AutonomousPage() {
                   {analysis.proposal.entry != null ? (
                     <div className="mt-1 grid grid-cols-3 gap-1 text-2xs">
                       <div><span className="cf-label">Entry</span> <span className="cf-num text-t0">{fmtPrice(analysis.proposal.entry)}</span></div>
-                      <div><span className="cf-label">SL</span> <span className="cf-num text-neg">{analysis.proposal.stopLoss != null ? fmtPrice(analysis.proposal.stopLoss) : '—'}</span></div>
-                      <div><span className="cf-label">TP</span> <span className="cf-num text-pos">{analysis.proposal.takeProfit != null ? fmtPrice(analysis.proposal.takeProfit) : '—'}</span></div>
+                      <div><span className="cf-label">SL</span> <span className="cf-num text-neg">{analysis.proposal.stopLoss != null ? fmtPrice(analysis.proposal.stopLoss) : '-'}</span></div>
+                      <div><span className="cf-label">TP</span> <span className="cf-num text-pos">{analysis.proposal.takeProfit != null ? fmtPrice(analysis.proposal.takeProfit) : '-'}</span></div>
                     </div>
                   ) : null}
                 </div>
@@ -276,7 +276,7 @@ export default function AutonomousPage() {
                   <div className="cf-label text-2xs text-t2">INDICATORS</div>
                   <div className="mt-1 grid grid-cols-2 gap-1 text-2xs md:grid-cols-4">
                     {Object.entries(analysis.indicators).map(([k, v]) => (
-                      <div key={k}><span className="cf-label">{k}</span> <span className="cf-num text-t0">{v != null ? fmtPrice(v) : '—'}</span></div>
+                      <div key={k}><span className="cf-label">{k}</span> <span className="cf-num text-t0">{v != null ? fmtPrice(v) : '-'}</span></div>
                     ))}
                   </div>
                 </div>
@@ -286,7 +286,7 @@ export default function AutonomousPage() {
                     <div className="mt-1 flex flex-wrap gap-2 text-2xs">
                       {Object.entries(mtf).map(([t, v]: [string, any]) => (
                         <div key={t} className="border border-line px-2 py-1">
-                          <span className="cf-label">{t}</span> <span className="cf-num text-t0">{v?.trend ?? '—'}</span> <Badge tone={v?.decision === 'BUY' ? 'pos' : v?.decision === 'SELL' ? 'neg' : 'muted'}>{v?.decision ?? '—'}</Badge>
+                          <span className="cf-label">{t}</span> <span className="cf-num text-t0">{v?.trend ?? '-'}</span> <Badge tone={v?.decision === 'BUY' ? 'pos' : v?.decision === 'SELL' ? 'neg' : 'muted'}>{v?.decision ?? '-'}</Badge>
                         </div>
                       ))}
                     </div>
@@ -345,7 +345,7 @@ export default function AutonomousPage() {
               <div className="space-y-1">
                 {deployments.map((d) => (
                   <div key={d.id} className="flex items-center justify-between border-b border-line/60 py-1 text-2xs">
-                    <span className="text-t0">{d.symbol} <span className="text-t2">· {d.tf}</span></span>
+                    <span className="text-t0">{d.symbol} <span className="text-t2">- {d.tf}</span></span>
                     <Badge tone="accent">{d.status ?? d.strategy ?? 'active'}</Badge>
                   </div>
                 ))}

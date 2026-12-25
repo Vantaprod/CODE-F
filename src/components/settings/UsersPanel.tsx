@@ -94,7 +94,7 @@ export function UsersPanel() {
         setFeedback({
           ok: true,
           message: body.data?.firstUser
-            ? 'First user created (' + newUsername + ', admin). Sign out and sign back in with this username — the env password will no longer work.'
+            ? 'First user created (' + newUsername + ', admin). Sign out and sign back in with this username - the env password will no longer work.'
             : 'User ' + newUsername + ' created.',
         });
         setNewUsername('');
@@ -169,7 +169,7 @@ export function UsersPanel() {
   return (
     <Panel
       title="Users"
-      subtitle={loading ? 'Loading...' : users.length + ' user(s) · role-based access control'}
+      subtitle={loading ? 'Loading...' : users.length + ' user(s) - role-based access control'}
       density="tight"
     >
       {feedback ? (
@@ -222,7 +222,7 @@ export function UsersPanel() {
               title={showPassword ? 'Hide password' : 'Show password'}
               className="cf-focus absolute inset-y-0 right-0 flex w-7 items-center justify-center text-t2 hover:text-t0"
             >
-              {showPassword ? '◉' : '◎'}
+              {showPassword ? ' ' : ' '}
             </button>
           </div>
         </div>
@@ -288,7 +288,7 @@ export function UsersPanel() {
                     <Badge tone={u.disabled_at ? 'neg' : 'pos'}>{u.disabled_at ? 'DISABLED' : 'ACTIVE'}</Badge>
                   </td>
                   <td className="px-2 py-1 cf-num text-2xs text-t2">{fmtTime(u.created_at)}</td>
-                  <td className="px-2 py-1 cf-num text-2xs text-t2">{u.last_login_at ? fmtTime(u.last_login_at) : '—'}</td>
+                  <td className="px-2 py-1 cf-num text-2xs text-t2">{u.last_login_at ? fmtTime(u.last_login_at) : '-'}</td>
                   <td className="px-2 py-1 text-right">
                     <div className="inline-flex gap-1">
                       <button
@@ -325,7 +325,7 @@ export function UsersPanel() {
         <div className="cf-label mb-1">Role capabilities</div>
         <ul className="space-y-0.5">
           {(Object.keys(ROLE_HINTS) as Role[]).map((r) => (
-            <li key={r}><span className="cf-num text-t0">{r}</span> — {ROLE_HINTS[r]}</li>
+            <li key={r}><span className="cf-num text-t0">{r}</span> - {ROLE_HINTS[r]}</li>
           ))}
         </ul>
       </div>
