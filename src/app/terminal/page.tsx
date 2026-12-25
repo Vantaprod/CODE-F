@@ -19,7 +19,7 @@ async function getJson(url: string): Promise<any> {
 function ChartSvg({ candles, showSma, showBB, digits }: { candles: Candle[]; showSma: boolean; showBB: boolean; digits: number }) {
   const W = 760, H = 320, PAD = 24;
   const data = candles.slice(-120);
-  if (data.length < 2) return <div className="flex h-56 items-center justify-center text-xs text-t2">Waiting for candlesÃ¢â‚¬Â¦</div>;
+  if (data.length < 2) return <div className="flex h-56 items-center justify-center text-xs text-t2">Waiting for candlesÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦</div>;
   const closes = data.map((c) => c.c);
   const sma20 = closes.map((_, i) => {
     if (i < 19) return null;
@@ -114,6 +114,7 @@ export default function TerminalPage() {
 
   const [positions, setPositions] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [trades, setTrades] = useState<any[]>([]);
   const [tab, setTab] = useState<'positions' | 'orders' | 'history'>('positions');
 
   const [leftW, setLeftW] = useState(280);
@@ -140,9 +141,11 @@ export default function TerminalPage() {
     const acct = await getJson('/api/account');
     setPositions(acct?.data?.positions ?? acct?.positions ?? []);
     setOrders(acct?.data?.orders ?? acct?.orders ?? []);
+    const tr = await getJson('/api/trades');
+    setTrades(tr?.data?.trades ?? tr?.trades ?? (Array.isArray(tr?.data) ? tr.data : []));
   };
 
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [symbol, tf, multiChart, symbol2]);
+  useEffect(() => { load(); const t = setInterval(load, 2000); return () => clearInterval(t); }, [symbol, tf, multiChart, symbol2]);
 
   useEffect(() => {
     const mm = (e: MouseEvent) => {
@@ -201,10 +204,10 @@ export default function TerminalPage() {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 border-b border-line pb-2">
         <div>
-          <div className="cf-label text-2xs text-t2">XYROX-F Ã‚Â· TRADING TERMINAL</div>
+          <div className="cf-label text-2xs text-t2">XYROX-F Ãƒâ€šÃ‚Â· TRADING TERMINAL</div>
           <div className="flex items-center gap-2">
             <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="cf-focus border border-line bg-bg2 px-2 py-1 text-xs text-t0">
-              {INSTRUMENTS.map((i) => <option key={i.symbol} value={i.symbol}>{i.symbol} Ã‚Â· {i.name}</option>)}
+              {INSTRUMENTS.map((i) => <option key={i.symbol} value={i.symbol}>{i.symbol} Ãƒâ€šÃ‚Â· {i.name}</option>)}
             </select>
             <div className="flex gap-1">
               {TFS.map((t) => (
@@ -270,7 +273,7 @@ export default function TerminalPage() {
                 <div className={cn('border px-2 py-1 text-2xs', orderFeedback.ok ? 'border-pos/50 bg-pos/10 text-pos' : 'border-neg/50 bg-neg/10 text-neg')}>{orderFeedback.message}</div>
               ) : null}
               <button type="submit" disabled={submitting} className="cf-focus w-full border border-accent bg-accent/10 py-1.5 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50">
-                {submitting ? 'SUBMITTINGÃ¢â‚¬Â¦' : side + ' ' + symbol}
+                {submitting ? 'SUBMITTINGÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦' : side + ' ' + symbol}
               </button>
             </form>
           </Panel>
@@ -282,7 +285,7 @@ export default function TerminalPage() {
         />
 
         <div className="min-w-0 flex-1">
-          <Panel density="tight" title={symbol + ' Ã‚Â· ' + tf + (quote?.last != null ? ' Ã‚Â· ' + fmtPrice(quote.last, digits) + (quote.changePct != null ? ' (' + fmtPct(quote.changePct) + ')' : '') : '')}>
+          <Panel density="tight" title={symbol + ' Ãƒâ€šÃ‚Â· ' + tf + (quote?.last != null ? ' Ãƒâ€šÃ‚Â· ' + fmtPrice(quote.last, digits) + (quote.changePct != null ? ' (' + fmtPct(quote.changePct) + ')' : '') : '')}>
             <div className={multiChart ? 'grid grid-cols-2 gap-2' : ''}>
               <div className="border border-line bg-bg1">
                 <ChartSvg candles={candles} showSma={showSma} showBB={showBB} digits={digits} />
@@ -322,8 +325,8 @@ export default function TerminalPage() {
                         <tr key={i} className="border-b border-line/60">
                           <td className="px-2 py-1 text-t0">{p.symbol}</td>
                           <td className="px-2 py-1 text-right cf-num">{p.qty}</td>
-                          <td className="px-2 py-1 text-right cf-num text-t2">{p.avgPrice != null ? fmtPrice(p.avgPrice, d) : 'Ã¢â‚¬â€'}</td>
-                          <td className={cn('px-2 py-1 text-right cf-num', pnl >= 0 ? 'text-pos' : 'text-neg')}>{pnl ? fmtPrice(pnl) : 'Ã¢â‚¬â€'}</td>
+                          <td className="px-2 py-1 text-right cf-num text-t2">{p.avgPrice != null ? fmtPrice(p.avgPrice, d) : 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'}</td>
+                          <td className={cn('px-2 py-1 text-right cf-num', pnl >= 0 ? 'text-pos' : 'text-neg')}>{pnl ? fmtPrice(pnl) : 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'}</td>
                         </tr>
                       );
                     })}
@@ -341,7 +344,7 @@ export default function TerminalPage() {
             ) : null}
 
             {tab === 'history' ? (
-              <div className="mt-2 text-xs text-t2">Trade history available via /api/trades Ã¢â‚¬â€ connect to view full log.</div>
+              <div className="mt-2 text-xs text-t2">Trade history available via /api/trades ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â connect to view full log.</div>
             ) : null}
           </Panel>
         </div>
@@ -364,7 +367,7 @@ export default function TerminalPage() {
                   </div>
                 );
               })}
-              <div className="border-y border-line py-1 text-center cf-num text-2xs text-t0">{quote?.last != null ? fmtPrice(quote.last, digits) : 'Ã¢â‚¬â€'}</div>
+              <div className="border-y border-line py-1 text-center cf-num text-2xs text-t0">{quote?.last != null ? fmtPrice(quote.last, digits) : 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'}</div>
               {bids.map((row, i) => {
                 const price = Array.isArray(row) ? row[0] : (row as any).price;
                 const size = Array.isArray(row) ? row[1] : (row as any).size;
