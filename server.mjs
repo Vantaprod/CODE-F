@@ -9,7 +9,7 @@ import { WebSocketServer } from 'ws';
 const argv = process.argv.slice(2);
 const dev = argv.includes('--dev');
 const pIdx = argv.findIndex((a) => a === '-p' || a === '--port');
-const port = pIdx >= 0 ? Number(argv[pIdx + 1]) : Number(process.env.PORT || 3000);
+const port = pIdx >= 0 ? Number(argv[pIdx + 1]) : Number(process.env.PORT || 3005);
 const hostname = process.env.HOSTNAME || 'localhost';
 
 const app = next({ dev, hostname, port });
