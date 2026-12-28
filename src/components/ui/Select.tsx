@@ -45,7 +45,7 @@ export function Select({
   options,
   disabled = false,
   ariaLabel,
-  placeholder = 'Select…',
+  placeholder = 'Select...',
   size = 'sm',
   className,
 }: Props) {

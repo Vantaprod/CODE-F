@@ -82,7 +82,7 @@ export function evaluateOrder(ctx: EvaluationContext): RiskDecision {
     checks.push({ id: 'order-notional', name: 'Max order notional', pass: false, detail: 'Order notional ' + orderNotional.toFixed(2) + ' exceeds limit ' + maxOrderNotional });
     return { allow: false, code: 'ORDER_NOTIONAL_LIMIT', reason: 'Order notional $' + orderNotional.toFixed(2) + ' exceeds single-order limit $' + maxOrderNotional + '.', checks };
   }
-  checks.push({ id: 'order-notional', name: 'Max order notional', pass: true, detail: '$' + orderNotional.toFixed(2) + ' ≤ $' + maxOrderNotional });
+  checks.push({ id: 'order-notional', name: 'Max order notional', pass: true, detail: '$' + orderNotional.toFixed(2) + ' <= $' + maxOrderNotional });
 
   // 5. Position count
   const existingPos = ctx.positions.find((p) => p.symbol === ctx.order.symbol);
@@ -130,7 +130,7 @@ export function evaluateOrder(ctx: EvaluationContext): RiskDecision {
       checks.push({ id: 'single-instrument', name: 'Max single instrument', pass: false, detail: 'Post-trade ' + postPct.toFixed(1) + '% exceeds ' + maxSinglePct + '%' });
       return { allow: false, code: 'SINGLE_INSTRUMENT_LIMIT', reason: 'Post-trade single-instrument exposure would be ' + postPct.toFixed(1) + '%, above limit ' + maxSinglePct + '%.', checks };
     }
-    checks.push({ id: 'single-instrument', name: 'Max single instrument', pass: true, detail: postPct.toFixed(1) + '% ≤ ' + maxSinglePct + '%' });
+    checks.push({ id: 'single-instrument', name: 'Max single instrument', pass: true, detail: postPct.toFixed(1) + '% <= ' + maxSinglePct + '%' });
   }
 
   // 9. Portfolio exposure post-trade
@@ -148,7 +148,7 @@ export function evaluateOrder(ctx: EvaluationContext): RiskDecision {
       checks.push({ id: 'portfolio-exposure', name: 'Max portfolio exposure', pass: false, detail: 'Post-trade ' + postPct.toFixed(1) + '% exceeds ' + maxPortPct + '%' });
       return { allow: false, code: 'PORTFOLIO_EXPOSURE_LIMIT', reason: 'Post-trade portfolio exposure would be ' + postPct.toFixed(1) + '%, above limit ' + maxPortPct + '%.', checks };
     }
-    checks.push({ id: 'portfolio-exposure', name: 'Max portfolio exposure', pass: true, detail: postPct.toFixed(1) + '% ≤ ' + maxPortPct + '%' });
+    checks.push({ id: 'portfolio-exposure', name: 'Max portfolio exposure', pass: true, detail: postPct.toFixed(1) + '% <= ' + maxPortPct + '%' });
   }
 
   // 10. Leverage
@@ -159,7 +159,7 @@ export function evaluateOrder(ctx: EvaluationContext): RiskDecision {
       checks.push({ id: 'leverage', name: 'Max leverage', pass: false, detail: 'Post-trade ' + postLev.toFixed(2) + 'x exceeds ' + maxLev + 'x' });
       return { allow: false, code: 'LEVERAGE_LIMIT', reason: 'Post-trade leverage would be ' + postLev.toFixed(2) + 'x, above limit ' + maxLev + 'x.', checks };
     }
-    checks.push({ id: 'leverage', name: 'Max leverage', pass: true, detail: postLev.toFixed(2) + 'x ≤ ' + maxLev + 'x' });
+    checks.push({ id: 'leverage', name: 'Max leverage', pass: true, detail: postLev.toFixed(2) + 'x <= ' + maxLev + 'x' });
   }
 
   // 11. Daily loss
@@ -170,7 +170,7 @@ export function evaluateOrder(ctx: EvaluationContext): RiskDecision {
       checks.push({ id: 'daily-loss', name: 'Daily loss limit', pass: false, detail: 'Daily loss ' + dailyLossPct.toFixed(2) + '% exceeds ' + dailyLossLimit + '%' });
       return { allow: false, code: 'DAILY_LOSS_LIMIT', reason: 'Daily loss limit breached (' + dailyLossPct.toFixed(2) + '% > ' + dailyLossLimit + '%). New orders rejected.', checks };
     }
-    checks.push({ id: 'daily-loss', name: 'Daily loss limit', pass: true, detail: dailyLossPct.toFixed(2) + '% ≤ ' + dailyLossLimit + '%' });
+    checks.push({ id: 'daily-loss', name: 'Daily loss limit', pass: true, detail: dailyLossPct.toFixed(2) + '% <= ' + dailyLossLimit + '%' });
   }
 
   // 12. Drawdown
@@ -181,7 +181,7 @@ export function evaluateOrder(ctx: EvaluationContext): RiskDecision {
       checks.push({ id: 'drawdown', name: 'Max drawdown', pass: false, detail: 'Drawdown ' + ddPct.toFixed(2) + '% exceeds ' + maxDdLimit + '%' });
       return { allow: false, code: 'DRAWDOWN_LIMIT', reason: 'Maximum drawdown breached (' + ddPct.toFixed(2) + '% > ' + maxDdLimit + '%). New orders rejected.', checks };
     }
-    checks.push({ id: 'drawdown', name: 'Max drawdown', pass: true, detail: ddPct.toFixed(2) + '% ≤ ' + maxDdLimit + '%' });
+    checks.push({ id: 'drawdown', name: 'Max drawdown', pass: true, detail: ddPct.toFixed(2) + '% <= ' + maxDdLimit + '%' });
   }
 
   return { allow: true, code: 'APPROVED', reason: 'All risk checks passed.', checks };
