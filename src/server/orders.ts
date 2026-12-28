@@ -5,36 +5,59 @@ import { fillOrder } from './paper-broker';
 import { logAudit } from './audit';
 import { getQuote } from '@/lib/adapters/registry';
 
+export type OrderType = 'MARKET' | 'LIMIT' | 'STOP' | 'STOP_LIMIT';
+
 export type SubmitResult =
   | { ok: true; order: OrderRow; decision: RiskDecision; fill?: { executionId: string; price: number; qty: number; fee: number } }
   | { ok: false; error: string; decision?: RiskDecision; order?: OrderRow };
+
+function ensureOrdersSchema(): void {
+  try {
+    const db = getDb();
+    const cols = db.prepare('PRAGMA table_info(orders)').all() as Array<{ name: string }>;
+    const hasTrigger = cols.some((c) => c.name === 'trigger_price');
+    if (!hasTrigger) {
+      db.exec('ALTER TABLE orders ADD COLUMN trigger_price REAL');
+    }
+  } catch {
+    // safe to ignore
+  }
+}
 
 export async function submitOrder(params: {
   clientOrderId: string;
   symbol: string;
   side: 'BUY' | 'SELL';
-  type: 'MARKET' | 'LIMIT';
+  type: OrderType;
   qty: number;
   limitPrice?: number;
+  triggerPrice?: number;
   actor?: string;
 }): Promise<SubmitResult> {
+  ensureOrdersSchema();
   const db = getDb();
   const actor = params.actor ?? 'local-user';
 
   const existing = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.clientOrderId) as OrderRow | undefined;
-  if (existing) return { ok: false, error: 'Duplicate order id — already processed.', order: existing };
+  if (existing) return { ok: false, error: 'Duplicate order id - already processed.', order: existing };
 
   const now = new Date().toISOString();
   const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get('paper-1') as AccountRow | undefined;
   if (!account) return { ok: false, error: 'Paper account not found.' };
 
-  db.prepare(`
-    INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, status, submitted_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
-  `).run(params.clientOrderId, account.id, params.symbol, params.side, params.type, params.qty, params.limitPrice ?? null, now, now);
+  db.prepare(
+    'INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(
+    params.clientOrderId, account.id, params.symbol, params.side, params.type,
+    params.qty, params.limitPrice ?? null, params.triggerPrice ?? null,
+    'PENDING', now, now,
+  );
 
-  logAudit({ category: 'ORDER', actor, action: 'ORDER_SUBMITTED', target: params.clientOrderId,
-    detail: { symbol: params.symbol, side: params.side, type: params.type, qty: params.qty, limitPrice: params.limitPrice }, outcome: 'OK' });
+  logAudit({
+    category: 'ORDER', actor, action: 'ORDER_SUBMITTED', target: params.clientOrderId,
+    detail: { symbol: params.symbol, side: params.side, type: params.type, qty: params.qty, limitPrice: params.limitPrice, triggerPrice: params.triggerPrice },
+    outcome: 'OK',
+  });
 
   const qRes = await getQuote(params.symbol);
   const quote = qRes.ok && qRes.data
@@ -52,50 +75,152 @@ export async function submitOrder(params: {
   const mode = getSetting('trading_mode') ?? 'observe';
   const killSwitch = getSetting('kill_switch_state') ?? 'ARMED';
 
+  // Risk eval uses worst-case type mapping: STOP -> MARKET, STOP_LIMIT -> LIMIT
+  const evalType: 'MARKET' | 'LIMIT' =
+    params.type === 'STOP' ? 'MARKET' : params.type === 'STOP_LIMIT' ? 'LIMIT' : params.type;
+
   const decision = evaluateOrder({
-    mode,
-    killSwitch,
-    order: { symbol: params.symbol, side: params.side, type: params.type, qty: params.qty, limitPrice: params.limitPrice },
+    mode, killSwitch,
+    order: { symbol: params.symbol, side: params.side, type: evalType, qty: params.qty, limitPrice: params.limitPrice },
     quote, account, positions, limits, dailyPnl,
   });
 
   if (!decision.allow) {
     db.prepare('UPDATE orders SET status = ?, status_reason = ?, risk_decision_json = ?, updated_at = ? WHERE id = ?')
       .run('RISK_REJECTED', decision.reason, JSON.stringify(decision), new Date().toISOString(), params.clientOrderId);
-    logAudit({ category: 'RISK', actor, action: 'RISK_REJECTED', target: params.clientOrderId,
-      detail: { code: decision.code, reason: decision.reason }, outcome: 'REJECTED' });
+    logAudit({
+      category: 'RISK', actor, action: 'RISK_REJECTED', target: params.clientOrderId,
+      detail: { code: decision.code, reason: decision.reason }, outcome: 'REJECTED',
+    });
     const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.clientOrderId) as OrderRow;
     return { ok: false, error: decision.reason, decision, order: updated };
   }
 
   db.prepare('UPDATE orders SET status = ?, status_reason = ?, risk_decision_json = ?, updated_at = ? WHERE id = ?')
     .run('RISK_APPROVED', decision.reason, JSON.stringify(decision), new Date().toISOString(), params.clientOrderId);
-  logAudit({ category: 'RISK', actor, action: 'RISK_APPROVED', target: params.clientOrderId,
-    detail: { code: decision.code }, outcome: 'OK' });
+  logAudit({
+    category: 'RISK', actor, action: 'RISK_APPROVED', target: params.clientOrderId,
+    detail: { code: decision.code }, outcome: 'OK',
+  });
+
+  // STOP / STOP_LIMIT: check trigger condition
+  let effectiveType: 'MARKET' | 'LIMIT' = evalType;
+  if (params.type === 'STOP' || params.type === 'STOP_LIMIT') {
+    const triggerPrice = params.triggerPrice ?? 0;
+    const quotePrice = quote?.last ?? 0;
+    const isBuy = params.side === 'BUY';
+    const triggered = isBuy ? quotePrice >= triggerPrice : quotePrice <= triggerPrice;
+
+    if (!triggered) {
+      db.prepare('UPDATE orders SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?')
+        .run('OPEN', 'Waiting for trigger at ' + triggerPrice + ' (last=' + quotePrice + ')', new Date().toISOString(), params.clientOrderId);
+      logAudit({
+        category: 'ORDER', actor, action: 'STOP_PENDING', target: params.clientOrderId,
+        detail: { type: params.type, triggerPrice, last: quotePrice }, outcome: 'OK',
+      });
+      const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.clientOrderId) as OrderRow;
+      return { ok: true, order: updated, decision };
+    }
+    effectiveType = params.type === 'STOP' ? 'MARKET' : 'LIMIT';
+    db.prepare('UPDATE orders SET type = ?, updated_at = ? WHERE id = ?')
+      .run(effectiveType, new Date().toISOString(), params.clientOrderId);
+  }
 
   const fill = fillOrder({
     orderId: params.clientOrderId, accountId: account.id, symbol: params.symbol,
-    side: params.side, type: params.type, qty: params.qty, limitPrice: params.limitPrice, quote: quote!,
+    side: params.side, type: effectiveType, qty: params.qty, limitPrice: params.limitPrice, quote: quote!,
   });
 
   if (!fill.ok) {
     db.prepare('UPDATE orders SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?')
       .run('REJECTED', fill.reason ?? 'Broker rejection', new Date().toISOString(), params.clientOrderId);
-    logAudit({ category: 'ORDER', actor, action: 'BROKER_REJECTED', target: params.clientOrderId,
-      detail: { reason: fill.reason }, outcome: 'REJECTED' });
+    logAudit({
+      category: 'ORDER', actor, action: 'BROKER_REJECTED', target: params.clientOrderId,
+      detail: { reason: fill.reason }, outcome: 'REJECTED',
+    });
     const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.clientOrderId) as OrderRow;
     return { ok: false, error: fill.reason ?? 'Broker rejection', decision, order: updated };
   }
 
-  logAudit({ category: 'ORDER', actor,
+  logAudit({
+    category: 'ORDER', actor,
     action: fill.newOrderStatus === 'OPEN' ? 'ORDER_OPEN' : 'ORDER_FILLED',
     target: params.clientOrderId,
     detail: { executionId: fill.executionId, price: fill.fillPrice, qty: fill.fillQty, fee: fill.fee },
-    outcome: 'OK' });
+    outcome: 'OK',
+  });
 
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.clientOrderId) as OrderRow;
   return {
     ok: true, order: updated, decision,
     fill: fill.executionId ? { executionId: fill.executionId, price: fill.fillPrice!, qty: fill.fillQty!, fee: fill.fee! } : undefined,
   };
+}
+
+let scanning = false;
+
+export async function scanPendingOrders(): Promise<{
+  scanned: number; triggered: number; filled: number; rejected: number; errors: string[];
+}> {
+  const result = { scanned: 0, triggered: 0, filled: 0, rejected: 0, errors: [] as string[] };
+  if (scanning) { result.errors.push('scan in progress'); return result; }
+  scanning = true;
+  try {
+    ensureOrdersSchema();
+    const db = getDb();
+    const now = new Date().toISOString();
+
+    const pending = db.prepare(
+      "SELECT * FROM orders WHERE status = 'OPEN' AND type IN ('STOP','STOP_LIMIT') AND trigger_price IS NOT NULL"
+    ).all() as Array<OrderRow & { trigger_price?: number | null }>;
+
+    for (const order of pending) {
+      result.scanned++;
+      try {
+        const qRes = await getQuote(order.symbol);
+        if (!qRes.ok || !qRes.data) { result.errors.push(order.id + ': no quote'); continue; }
+        const q = qRes.data;
+        const triggerPrice = Number(order.trigger_price ?? 0);
+        const last = q.last;
+        const isBuy = order.side === 'BUY';
+        const triggered = isBuy ? last >= triggerPrice : last <= triggerPrice;
+        if (!triggered) continue;
+        result.triggered++;
+
+        const newType: 'MARKET' | 'LIMIT' = order.type === 'STOP' ? 'MARKET' : 'LIMIT';
+        db.prepare('UPDATE orders SET type = ?, status = ?, status_reason = ?, updated_at = ? WHERE id = ?')
+          .run(newType, 'RISK_APPROVED', 'Triggered at ' + last + ' -> ' + newType, now, order.id);
+
+        const fill = fillOrder({
+          orderId: order.id,
+          accountId: order.account_id,
+          symbol: order.symbol,
+          side: order.side as 'BUY' | 'SELL',
+          type: newType,
+          qty: order.qty,
+          limitPrice: order.limit_price ?? undefined,
+          quote: { last: q.last, bid: q.bid ?? q.last, ask: q.ask ?? q.last },
+        });
+
+        if (fill.ok) {
+          result.filled++;
+          logAudit({
+            category: 'ORDER', actor: 'scanner',
+            action: fill.newOrderStatus === 'OPEN' ? 'STOP_TRIGGERED_OPEN' : 'STOP_TRIGGERED_FILLED',
+            target: order.id,
+            detail: { triggerPrice, triggerLast: last, newType, fillPrice: fill.fillPrice },
+            outcome: 'OK',
+          });
+        } else {
+          result.rejected++;
+          result.errors.push(order.id + ': ' + (fill.reason ?? 'rejected'));
+        }
+      } catch (e) {
+        result.errors.push(order.id + ': ' + String(e));
+      }
+    }
+    return result;
+  } finally {
+    scanning = false;
+  }
 }
