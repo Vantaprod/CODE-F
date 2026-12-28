@@ -770,16 +770,16 @@ export default function TerminalPage() {
                   <button type="button" onClick={() => setSide('BUY')} className={cn('cf-focus border py-1 text-2xs font-semibold uppercase tracking-wider', side === 'BUY' ? 'border-pos bg-pos/10 text-pos' : 'border-line text-t2')}>BUY</button>
                   <button type="button" onClick={() => setSide('SELL')} className={cn('cf-focus border py-1 text-2xs font-semibold uppercase tracking-wider', side === 'SELL' ? 'border-neg bg-neg/10 text-neg' : 'border-line text-t2')}>SELL</button>
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {(['MARKET', 'LIMIT'] as const).map((t) => (
-                    <button key={t} type="button" onClick={() => setOrderType(t)} className={cn('cf-focus border py-1 text-2xs', orderType === t ? 'border-accent bg-accent/10 text-accent' : 'border-line text-t2')}>{t}</button>
+                <div className="grid grid-cols-4 gap-1">
+                  {(['MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT'] as const).map((t) => (
+                    <button key={t} type="button" onClick={() => setOrderType(t)} className={cn('cf-focus border py-1 text-2xs', orderType === t ? 'border-accent bg-accent/10 text-accent' : 'border-line text-t2')}>{t === 'STOP_LIMIT' ? 'STP-LMT' : t}</button>
                   ))}
                 </div>
                 <div>
                   <label className="cf-label text-2xs">Quantity</label>
                   <input value={qty} onChange={(e) => setQty(e.target.value)} className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0" />
                 </div>
-                {orderType === 'LIMIT' ? (
+                {(orderType === 'LIMIT' || orderType === 'STOP_LIMIT') ? (
                   <div>
                     <label className="cf-label text-2xs">Limit price</label>
                     <input value={limitPrice} onChange={(e) => setLimitPrice(e.target.value)} placeholder={quote?.last != null ? String(quote.last) : ''} className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0" />
