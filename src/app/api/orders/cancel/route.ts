@@ -1,25 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cancelOrder } from '@/server/paper-broker';
+import { requireRoleOrApiKey } from '@/server/auth';
 import { logAudit } from '@/server/audit';
-import { requireRole } from '@/server/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  const auth = requireRole(req, ['trader', 'admin']);
+  const auth = requireRoleOrApiKey(req, ['trader', 'admin', 'risk_officer']);
   if (!auth.ok) return auth.error;
-  const actor = auth.actor;
   try {
-    const body = await req.json();
-    const orderId = String(body.orderId ?? '');
-    if (!orderId) return NextResponse.json({ ok: false, error: 'orderId required' }, { status: 400 });
-    const res = cancelOrder(orderId);
-    if (res.ok) {
-      logAudit({ category: 'ORDER', actor, action: 'ORDER_CANCELLED', target: orderId, outcome: 'OK' });
-      return NextResponse.json({ ok: true, data: { orderId } });
+    const body = await req.json().catch(() => ({}));
+    const orderId = String(
+      (body as any).id ??
+      (body as any).orderId ??
+      (body as any).order_id ??
+      req.nextUrl.searchParams.get('id') ??
+      ''
+    ).trim();
+    if (!orderId) {
+      return NextResponse.json({ ok: false, error: 'Missing order id' }, { status: 400 });
     }
-    logAudit({ category: 'ORDER', actor, action: 'ORDER_CANCEL_REJECTED', target: orderId, detail: { reason: res.reason }, outcome: 'REJECTED' });
-    return NextResponse.json({ ok: false, error: res.reason ?? 'Cancel failed' }, { status: 400 });
+    const result = cancelOrder(orderId);
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: result.reason ?? 'Cancel failed' }, { status: 400 });
+    }
+    logAudit({
+      category: 'ORDER',
+      actor: auth.actor,
+      action: 'ORDER_CANCELLED',
+      target: orderId,
+      detail: {},
+      outcome: 'OK',
+    });
+    return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
   }

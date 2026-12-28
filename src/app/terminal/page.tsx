@@ -785,7 +785,13 @@ export default function TerminalPage() {
                     <input value={limitPrice} onChange={(e) => setLimitPrice(e.target.value)} placeholder={quote?.last != null ? String(quote.last) : ''} className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0" />
                   </div>
                 ) : null}
-                <div className="grid grid-cols-2 gap-1">
+                              {(orderType === 'STOP' || orderType === 'STOP_LIMIT') ? (
+                <div>
+                  <label className="cf-label text-2xs">Trigger price</label>
+                  <input value={triggerPrice} onChange={(e) => setTriggerPrice(e.target.value)} placeholder={quote?.last != null ? String(quote.last) : ''} className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0" />
+                </div>
+              ) : null}
+<div className="grid grid-cols-2 gap-1">
                   <div>
                     <label className="cf-label text-2xs">Stop Loss</label>
                     <input value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} placeholder="optional" className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-neg" />
