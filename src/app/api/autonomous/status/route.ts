@@ -19,10 +19,14 @@ export async function GET(req: NextRequest) {
     const annotations = db.prepare('SELECT * FROM chart_annotations ORDER BY created_at DESC LIMIT 100').all();
     const autonomousState = getSetting('autonomous_enabled') ?? 'true';
 
+    const actor = auth.actor ?? 'local-user';
+    const role = (auth as any).role ?? (actor === 'local-user' ? 'admin' : 'viewer');
     return NextResponse.json({
       ok: true,
       data: {
         autonomousEnabled: autonomousState === 'true',
+        actor,
+        role,
         account: account ?? null,
         deployments,
         positions,

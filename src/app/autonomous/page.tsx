@@ -25,7 +25,20 @@ type Analysis = {
 };
 type Activity = { id: string; at: string; type: string; symbol: string | null; message: string; outcome: string | null };
 type Run = { id: string; symbol: string; tf: string; decision: string; confidence: number; summary: string; created_at: string };
-type Deployment = { id: string; symbol: string; tf: string; status?: string; strategy?: string; name?: string; last_signal?: string; signal_count?: number; order_count?: number };
+type Deployment = {
+  id: string; symbol: string; tf: string;
+  name?: string; library_id?: string; strategy?: string; strategy_type?: string;
+  status?: string;
+  size_usd?: number;
+  eval_count?: number;
+  signal_count?: number;
+  order_count?: number;
+  rejection_count?: number;
+  last_signal?: string;
+  last_eval_summary?: string;
+  stop_loss_pct?: number;
+  take_profit_pct?: number;
+};
 type Position = { symbol: string; qty: number; avgPrice?: number; avg_price?: number; side?: string };
 
 const SYMBOLS = ['BTCUSD', 'ETHUSD', 'SOLUSD', 'SPX', 'NDX', 'EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'XAGUSD', 'USOIL', 'VIX'];
@@ -116,6 +129,8 @@ export default function AutonomousPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [status, setStatus] = useState<any>(null);
+  const [actor, setActor] = useState<string>('local-user');
+  const [role, setRole] = useState<string>('admin');
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
@@ -144,6 +159,8 @@ export default function AutonomousPage() {
         setStatus(a.data);
         setActivity((a.data.activity ?? []) as Activity[]);
         setRuns((a.data.runs ?? []) as Run[]);
+        if (a.data.actor) setActor(a.data.actor);
+        if (a.data.role) setRole(a.data.role);
       }
       if (b?.ok) setDeployments((b.data?.deployments ?? b?.deployments ?? []) as Deployment[]);
     } catch (e) { setError(String(e)); }
@@ -194,6 +211,23 @@ export default function AutonomousPage() {
   const positions = (status?.positions ?? []) as Position[];
   const account = status?.account as any;
   const equity = account?.equity ?? account?.cash ?? null;
+
+  const activeDeployments = deployments.filter((d) => d.status === 'active');
+  const totalAllocated = activeDeployments.reduce((a, d) => a + (d.size_usd ?? 0), 0);
+  const totalRisk = activeDeployments.reduce((a, d) => a + ((d.size_usd ?? 0) * ((d.stop_loss_pct ?? 0) / 100)), 0);
+  const equityNum = equity ?? 0;
+  const allocPct = equityNum > 0 ? (totalAllocated / equityNum) * 100 : 0;
+  const riskPct = equityNum > 0 ? (totalRisk / equityNum) * 100 : 0;
+  const top3Alloc = activeDeployments.slice(0, 3).reduce((a, d) => a + (d.size_usd ?? 0), 0);
+  const concentrationPct = totalAllocated > 0 ? (top3Alloc / totalAllocated) * 100 : 0;
+
+  const PERM_LEVELS = [
+    { level: 0, name: 'Read Only', roles: ['viewer'], desc: 'View quotes, strategies, positions, intelligence' },
+    { level: 1, name: 'Trade Ops', roles: ['trader'], desc: 'Deploy, pause, undeploy strategies; submit orders' },
+    { level: 2, name: 'Risk Ops', roles: ['risk_officer'], desc: 'Kill switch, mode change, risk limits' },
+    { level: 3, name: 'Admin', roles: ['admin', 'local-user'], desc: 'Full access incl. user and API key management' },
+  ];
+  const currentLevelIdx = PERM_LEVELS.findIndex((p) => p.roles.includes(role));
 
   return (
     <div className="space-y-3">
@@ -304,7 +338,49 @@ export default function AutonomousPage() {
             ) : null}
           </Panel>
 
+          <Panel density="tight" title="Strategy Orchestration">
+            {deployments.length === 0 ? <div className="text-xs text-t2">No deployed strategies.</div> : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-xs">
+                  <thead><tr className="border-b border-line">
+                    <th className="cf-label px-2 py-1 text-left">Strategy</th>
+                    <th className="cf-label px-2 py-1 text-left">Symbol</th>
+                    <th className="cf-label px-2 py-1 text-left">TF</th>
+                    <th className="cf-label px-2 py-1 text-left">Status</th>
+                    <th className="cf-label px-2 py-1 text-right">Size USD</th>
+                    <th className="cf-label px-2 py-1 text-right">SL%</th>
+                    <th className="cf-label px-2 py-1 text-right">TP%</th>
+                    <th className="cf-label px-2 py-1 text-right">Evals</th>
+                    <th className="cf-label px-2 py-1 text-right">Signals</th>
+                    <th className="cf-label px-2 py-1 text-right">Orders</th>
+                    <th className="cf-label px-2 py-1 text-right">Rej</th>
+                    <th className="cf-label px-2 py-1 text-left">Last</th>
+                  </tr></thead>
+                  <tbody>
+                    {deployments.map((d) => (
+                      <tr key={d.id} className="border-b border-line/60">
+                        <td className="px-2 py-1 text-t0">{d.name ?? d.library_id ?? d.id}</td>
+                        <td className="px-2 py-1 text-t1">{d.symbol}</td>
+                        <td className="px-2 py-1 text-t2">{d.tf}</td>
+                        <td className="px-2 py-1"><Badge tone={d.status === 'active' ? 'pos' : d.status === 'paused' ? 'warn' : 'muted'}>{d.status ?? '-'}</Badge></td>
+                        <td className="px-2 py-1 text-right cf-num text-t0">{d.size_usd ?? 0}</td>
+                        <td className="px-2 py-1 text-right cf-num text-neg">{d.stop_loss_pct ?? 0}</td>
+                        <td className="px-2 py-1 text-right cf-num text-pos">{d.take_profit_pct ?? 0}</td>
+                        <td className="px-2 py-1 text-right cf-num text-t2">{d.eval_count ?? 0}</td>
+                        <td className="px-2 py-1 text-right cf-num text-t2">{d.signal_count ?? 0}</td>
+                        <td className="px-2 py-1 text-right cf-num text-t2">{d.order_count ?? 0}</td>
+                        <td className="px-2 py-1 text-right cf-num text-warn">{d.rejection_count ?? 0}</td>
+                        <td className="px-2 py-1 text-2xs text-t2">{d.last_signal ?? '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+
           <Panel density="tight" title="Recent analysis runs">
+
             {runs.length === 0 ? <div className="text-xs text-t2">No analysis runs yet.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-xs">
@@ -364,7 +440,64 @@ export default function AutonomousPage() {
             )}
           </Panel>
 
+          <Panel density="tight" title="Capital Utilization">
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="cf-label">Allocated</span>
+                <span className="cf-num text-t0">{fmtPrice(totalAllocated)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="cf-label">Equity</span>
+                <span className="cf-num text-t2">{equityNum > 0 ? fmtPrice(equityNum) : '-'}</span>
+              </div>
+              <div className="relative h-3 overflow-hidden border border-line bg-bg2">
+                <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: Math.min(100, allocPct).toFixed(1) + '%' }} />
+              </div>
+              <div className="cf-num text-2xs text-t2">{allocPct.toFixed(1)}% of equity deployed ({activeDeployments.length} active)</div>
+            </div>
+          </Panel>
+
+          <Panel density="tight" title="Risk Utilization">
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="cf-label">Max risk if stops hit</span>
+                <span className="cf-num text-neg">{fmtPrice(totalRisk)}</span>
+              </div>
+              <div className="relative h-3 overflow-hidden border border-line bg-bg2">
+                <div className="absolute inset-y-0 left-0 bg-neg" style={{ width: Math.min(100, riskPct).toFixed(1) + '%' }} />
+              </div>
+              <div className="cf-num text-2xs text-t2">{riskPct.toFixed(1)}% of equity at risk</div>
+              <div className="cf-num text-2xs text-t2">Top 3 strategies: {concentrationPct.toFixed(0)}% of deployed</div>
+            </div>
+          </Panel>
+
+          <Panel density="tight" title="Permissions">
+            <div className="space-y-1 text-2xs">
+              <div className="flex items-center justify-between text-2xs">
+                <span className="cf-label">Current actor</span>
+                <span className="cf-num text-t0">{actor}</span>
+              </div>
+              <div className="flex items-center justify-between text-2xs">
+                <span className="cf-label">Current role</span>
+                <Badge tone="accent">{role}</Badge>
+              </div>
+              <div className="mt-2 space-y-1">
+                {PERM_LEVELS.map((p, i) => (
+                  <div key={p.level} className={cn('flex items-start gap-2 border-l-2 pl-2 py-1', i === currentLevelIdx ? 'border-accent bg-accent/5' : 'border-line')}>
+                    <div className="cf-num text-t2">L{p.level}</div>
+                    <div className="flex-1">
+                      <div className="text-t0">{p.name}</div>
+                      <div className="text-2xs text-t2">{p.desc}</div>
+                    </div>
+                    {i === currentLevelIdx ? <Badge tone="accent">YOU</Badge> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Panel>
+
           <Panel density="tight" title="Activity log">
+
             {activity.length === 0 ? <div className="text-xs text-t2">No activity yet.</div> : (
               <div className="max-h-96 space-y-1 overflow-y-auto">
                 {activity.slice(0, 40).map((a) => (
