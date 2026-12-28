@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { Panel, Badge, SectionHeader } from '@/components/ui/primitives';
-import { cn, fmtPrice, fmtPct, fmtTime } from '@/lib/format';
+import { useEffect, useState } from 'react';
+import { Panel, Badge } from '@/components/ui/primitives';
+import { Dropdown } from '@/components/ui/Dropdown';
+import { cn, fmtPrice, fmtTime } from '@/lib/format';
+import { availableTimeframes } from '@/lib/instruments';
 
 type Candle = { t?: any; time?: any; o: number; h: number; l: number; c: number };
 type Annotation = {
@@ -23,11 +25,10 @@ type Analysis = {
 };
 type Activity = { id: string; at: string; type: string; symbol: string | null; message: string; outcome: string | null };
 type Run = { id: string; symbol: string; tf: string; decision: string; confidence: number; summary: string; created_at: string };
-type Deployment = { id: string; symbol: string; tf: string; status?: string; strategy?: string };
+type Deployment = { id: string; symbol: string; tf: string; status?: string; strategy?: string; name?: string; last_signal?: string; signal_count?: number; order_count?: number };
 type Position = { symbol: string; qty: number; avgPrice?: number; avg_price?: number; side?: string };
 
-const SYMBOLS = ['BTCUSD', 'ETHUSD', 'SPX', 'NDX', 'EURUSD', 'GBPUSD', 'XAUUSD', 'USOIL', 'SOLUSD', 'VIX'];
-const TFS = ['15m', '1h', '4h', '1d'];
+const SYMBOLS = ['BTCUSD', 'ETHUSD', 'SOLUSD', 'SPX', 'NDX', 'EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'XAGUSD', 'USOIL', 'VIX'];
 
 async function fetchCandles(symbol: string, tf: string, limit = 120): Promise<Candle[]> {
   try {
@@ -38,16 +39,16 @@ async function fetchCandles(symbol: string, tf: string, limit = 120): Promise<Ca
   } catch { return []; }
 }
 
-function MiniChart({ candles, annotations, digits }: { candles: Candle[]; annotations: Annotation[]; digits: number }) {
+function MiniChart({ candles, annotations }: { candles: Candle[]; annotations: Annotation[] }) {
   const W = 800, H = 340, PAD = 32;
   const data = candles.slice(-100);
   if (data.length < 2) return <div className="flex h-64 items-center justify-center text-xs text-t2">No candles</div>;
 
   const highs = data.map((c) => c.h);
   const lows = data.map((c) => c.l);
-  const annotationsPrices = annotations.flatMap((a) => [a.price1, a.price2 ?? a.price1]).filter((n) => typeof n === 'number' && Number.isFinite(n)) as number[];
-  const max = Math.max(...highs, ...annotationsPrices);
-  const min = Math.min(...lows, ...annotationsPrices);
+  const annotationPrices = annotations.flatMap((a) => [a.price1, a.price2 ?? a.price1]).filter((n) => typeof n === 'number' && Number.isFinite(n)) as number[];
+  const max = Math.max(...highs, ...annotationPrices);
+  const min = Math.min(...lows, ...annotationPrices);
   const span = max - min || 1;
   const y = (p: number) => H - PAD - ((p - min) / span) * (H - PAD * 2);
   const cw = (W - PAD * 2) / data.length;
@@ -103,6 +104,8 @@ function MiniChart({ candles, annotations, digits }: { candles: Candle[]; annota
   );
 }
 
+const SYMBOL_OPTIONS = SYMBOLS.map((s) => ({ value: s, label: s }));
+
 export default function AutonomousPage() {
   const [symbol, setSymbol] = useState('BTCUSD');
   const [tf, setTf] = useState('1h');
@@ -117,6 +120,15 @@ export default function AutonomousPage() {
   const [activity, setActivity] = useState<Activity[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
 
+  const tfs = availableTimeframes(symbol);
+
+  useEffect(() => {
+    if (!tfs.includes(tf)) {
+      setTf(tfs.includes('1h') ? '1h' : tfs[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol]);
+
   const loadCandles = async () => {
     const c = await fetchCandles(symbol, tf, 120);
     setCandles(c);
@@ -124,18 +136,16 @@ export default function AutonomousPage() {
 
   const loadStatus = async () => {
     try {
-      const [a, b, c] = await Promise.all([
+      const [a, b] = await Promise.all([
         fetch('/api/autonomous/status', { cache: 'no-store' }).then((r) => r.json()),
         fetch('/api/strategies/deployed', { cache: 'no-store' }).then((r) => r.json()),
-        fetch('/api/analysis/annotations?symbol=' + symbol + '&tf=' + tf, { cache: 'no-store' }).then((r) => r.json()),
       ]);
       if (a?.ok) {
         setStatus(a.data);
         setActivity((a.data.activity ?? []) as Activity[]);
         setRuns((a.data.runs ?? []) as Run[]);
       }
-      if (b?.ok) setDeployments((b.data?.deployments ?? []) as Deployment[]);
-      void c;
+      if (b?.ok) setDeployments((b.data?.deployments ?? b?.deployments ?? []) as Deployment[]);
     } catch (e) { setError(String(e)); }
   };
 
@@ -194,18 +204,12 @@ export default function AutonomousPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={enabled ? 'pos' : 'warn'}>{enabled ? 'SYSTEM ACTIVE' : 'PAUSED'}</Badge>
-          <button
-            type="button"
-            onClick={() => toggleAutonomous(enabled ? 'pause' : 'resume')}
-            className="cf-focus border border-line bg-bg1 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-t1 hover:text-t0"
-          >
+          <button type="button" onClick={() => toggleAutonomous(enabled ? 'pause' : 'resume')}
+            className="cf-focus border border-line bg-bg1 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-t1 hover:text-t0">
             {enabled ? 'PAUSE AUTONOMOUS' : 'RESUME AUTONOMOUS'}
           </button>
-          <button
-            type="button"
-            onClick={triggerScan}
-            className="cf-focus border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20"
-          >
+          <button type="button" onClick={triggerScan}
+            className="cf-focus border border-accent bg-accent/10 px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20">
             RUN SCAN
           </button>
         </div>
@@ -222,20 +226,24 @@ export default function AutonomousPage() {
         <div className="space-y-3">
           <Panel density="tight" title="Chart analysis">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="cf-focus border border-line bg-bg2 px-2 py-1 text-xs text-t0">
-                {SYMBOLS.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-              <div className="flex gap-1">
-                {TFS.map((t) => (
-                  <button key={t} type="button" onClick={() => setTf(t)} className={cn('cf-focus border px-2 py-1 text-2xs', tf === t ? 'border-accent bg-accent/10 text-accent' : 'border-line text-t2 hover:text-t0')}>{t}</button>
+              <Dropdown
+                value={symbol}
+                options={SYMBOL_OPTIONS}
+                onChange={setSymbol}
+                ariaLabel="Symbol"
+                width={180}
+                searchable={false}
+              />
+              <div className="flex flex-wrap gap-1">
+                {tfs.map((t) => (
+                  <button key={t} type="button" onClick={() => setTf(t)}
+                    className={cn('cf-focus border px-2 py-1 text-2xs', tf === t ? 'border-accent bg-accent/10 text-accent' : 'border-line text-t2 hover:text-t0')}>
+                    {t}
+                  </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={runAnalysis}
-                disabled={running}
-                className="cf-focus ml-auto border border-accent bg-accent/10 px-3 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50"
-              >
+              <button type="button" onClick={runAnalysis} disabled={running}
+                className="cf-focus ml-auto border border-accent bg-accent/10 px-3 py-1 text-2xs font-semibold uppercase tracking-wider text-accent hover:bg-accent/20 disabled:opacity-50">
                 {running ? 'ANALYZING...' : 'RUN ANALYSIS'}
               </button>
             </div>
@@ -243,7 +251,7 @@ export default function AutonomousPage() {
             {error ? <div className="mb-2 border border-neg/50 bg-neg/10 px-2 py-1 text-2xs text-neg">{error}</div> : null}
 
             <div className="border border-line bg-bg1">
-              <MiniChart candles={candles} annotations={analysis?.annotations ?? []} digits={2} />
+              <MiniChart candles={candles} annotations={analysis?.annotations ?? []} />
             </div>
 
             {analysis ? (
@@ -345,8 +353,11 @@ export default function AutonomousPage() {
               <div className="space-y-1">
                 {deployments.map((d) => (
                   <div key={d.id} className="flex items-center justify-between border-b border-line/60 py-1 text-2xs">
-                    <span className="text-t0">{d.symbol} <span className="text-t2">- {d.tf}</span></span>
-                    <Badge tone="accent">{d.status ?? d.strategy ?? 'active'}</Badge>
+                    <div>
+                      <span className="text-t0">{d.symbol}</span> <span className="text-t2">- {d.tf}</span>
+                      {d.name ? <div className="text-2xs text-t2">{d.name}</div> : null}
+                    </div>
+                    <Badge tone={d.status === 'active' ? 'pos' : d.status === 'paused' ? 'warn' : 'accent'}>{d.status ?? d.strategy ?? 'active'}</Badge>
                   </div>
                 ))}
               </div>
