@@ -511,9 +511,10 @@ export default function TerminalPage() {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
 
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
-  const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT'>('MARKET');
+  const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT' | 'STOP' | 'STOP_LIMIT'>('MARKET');
   const [qty, setQty] = useState('0.01');
   const [limitPrice, setLimitPrice] = useState('');
+  const [triggerPrice, setTriggerPrice] = useState('');
   const [stopLoss, setStopLoss] = useState('');
   const [takeProfit, setTakeProfit] = useState('');
   const [tif, setTif] = useState<'GTC' | 'IOC' | 'FOK'>('GTC');
@@ -603,6 +604,15 @@ export default function TerminalPage() {
     };
   }, []);
 
+  useEffect(() => {
+    const scan = async () => {
+      try { await fetch('/api/orders/scan', { method: 'POST', cache: 'no-store' }); } catch {}
+    };
+    scan();
+    const t = setInterval(scan, 5000);
+    return () => clearInterval(t);
+  }, []);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setOrderFeedback(null);
@@ -612,13 +622,17 @@ export default function TerminalPage() {
     try {
       const clientOrderId = 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       const body: any = {
-        clientOrderId, symbol, side: side.toLowerCase(),
-        type: orderType.toLowerCase(), qty: q,
+        clientOrderId, symbol, side, type: orderType, qty: q,
       };
-      if (orderType === 'LIMIT') {
+      if (orderType === 'LIMIT' || orderType === 'STOP_LIMIT') {
         const lp = Number(limitPrice);
         if (!lp) { setOrderFeedback({ ok: false, message: 'Limit price required' }); setSubmitting(false); return; }
         body.limitPrice = lp;
+      }
+      if (orderType === 'STOP' || orderType === 'STOP_LIMIT') {
+        const tp = Number(triggerPrice);
+        if (!tp) { setOrderFeedback({ ok: false, message: 'Trigger price required' }); setSubmitting(false); return; }
+        body.triggerPrice = tp;
       }
       body.timeInForce = tif;
       if (stopLoss) body.stopLoss = Number(stopLoss);
