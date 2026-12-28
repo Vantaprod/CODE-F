@@ -19,6 +19,10 @@ function ensureOrdersSchema(): void {
     if (!hasTrigger) {
       db.exec('ALTER TABLE orders ADD COLUMN trigger_price REAL');
     }
+    const hasOriginal = cols.some((c) => c.name === 'original_type');
+    if (!hasOriginal) {
+      db.exec('ALTER TABLE orders ADD COLUMN original_type TEXT');
+    }
   } catch {
     // safe to ignore
   }
@@ -46,11 +50,13 @@ export async function submitOrder(params: {
   if (!account) return { ok: false, error: 'Paper account not found.' };
 
   db.prepare(
-    'INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at, original_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   ).run(
     params.clientOrderId, account.id, params.symbol, params.side, params.type,
     params.qty, params.limitPrice ?? null, params.triggerPrice ?? null,
     'PENDING', now, now,
+    params.type,
+    params.type,
   );
 
   logAudit({
