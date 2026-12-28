@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { Panel, Badge, SectionHeader, EmptyState, Stat, ProvenanceBadge } from '@/components/ui/primitives';
 import { useLive } from '@/lib/use-live';
 import { cn, fmtPrice, fmtPct, fmtTime } from '@/lib/format';
+import { ReconciliationPanel } from '@/components/portfolio/ReconciliationPanel';
 import { INSTRUMENT_BY_SYMBOL } from '@/lib/instruments';
 
 type AccountData = {
@@ -87,6 +88,8 @@ export default function PortfolioPage() {
 
   return (
     <div className="space-y-3">
+      <ReconciliationPanel />
+      
       <SectionHeader
         title="Portfolio"
         description="Paper trading account from the CODE-F backend. Balances, positions, P&L and allocation are computed from the persisted SQLite ledger with live quotes for mark-to-market. No live broker account is bound."

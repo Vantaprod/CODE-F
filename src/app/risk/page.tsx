@@ -6,6 +6,7 @@ import { useLive } from '@/lib/use-live';
 import { Select } from '@/components/ui/Select';
 import { INSTRUMENT_BY_SYMBOL, type InstrumentClass } from '@/lib/instruments';
 import { cn, fmtPrice, fmtTime } from '@/lib/format';
+import { UtilizationPanel } from '@/components/risk/UtilizationPanel';
 
 type RiskMatrix = {
   symbols: string[];
@@ -208,6 +209,8 @@ export default function RiskPage() {
 
   return (
     <div className="space-y-3">
+      <UtilizationPanel />
+      
       <SectionHeader
         title="Risk Management"
         description="Independent risk view. The risk engine evaluates every paper order server-side. Live broker enforcement uses the same engine when deployed. Market-derived risk metrics are live; account-level risk reads from the paper account. Limits below are loaded from SQLite."
