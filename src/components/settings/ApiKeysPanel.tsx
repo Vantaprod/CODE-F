@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Panel, Badge } from '@/components/ui/primitives';
 import { cn, fmtTime } from '@/lib/format';
+import { Dropdown } from '@/components/ui/Dropdown';
 
 type ApiKeyMeta = {
   id: string;
@@ -201,16 +202,20 @@ export function ApiKeysPanel() {
         </div>
         <div>
           <label className="cf-label text-2xs">Role</label>
-          <select
+          <Dropdown
             value={role}
-            onChange={(e) => setRole(e.target.value)}
-            className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0"
-          >
-            <option value="viewer">Viewer (read-only)</option>
-            <option value="trader">Trader (deploy / orders)</option>
-            <option value="risk_officer">Risk Officer (kill switch, mode, limits)</option>
-            <option value="admin">Admin (full access)</option>
-          </select>
+            onChange={(v) => setRole(v)}
+            options={[
+              { value: 'viewer', label: 'Viewer (read-only)' },
+              { value: 'trader', label: 'Trader (deploy / orders)' },
+              { value: 'risk_officer', label: 'Risk Officer (kill switch, mode, limits)' },
+              { value: 'admin', label: 'Admin (full access)' },
+            ]}
+            ariaLabel="Role"
+            width={220}
+            searchable={false}
+            className="w-full"
+          />
         </div>
         <div>
           <button
