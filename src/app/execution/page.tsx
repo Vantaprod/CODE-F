@@ -11,9 +11,10 @@ type OrderRow = {
   account_id: string;
   symbol: string;
   side: 'BUY' | 'SELL';
-  type: 'MARKET' | 'LIMIT';
+  type: 'MARKET' | 'LIMIT' | 'STOP' | 'STOP_LIMIT';
   qty: number;
   limit_price: number | null;
+  trigger_price?: number | null;
   status: string;
   status_reason: string | null;
   risk_decision_json: string | null;
@@ -172,7 +173,7 @@ export default function ExecutionPage() {
         <div className="mt-0.5 text-t1">
           Orders submitted from the Trading Terminal in PAPER TRADING mode route through the fail-closed risk engine to the paper broker.
           Fills are recorded in SQLite against the paper account. No external exchange or broker receives an order.
-          OPEN limit orders can be cancelled individually from the table below. The emergency kill switch is on the Risk page.
+          OPEN limit and stop orders can be cancelled individually from the table below. The emergency kill switch is on the Risk page.
         </div>
       </div>
 
@@ -229,7 +230,7 @@ export default function ExecutionPage() {
                       <td className="px-2 py-1">
                         <Badge tone={o.side === 'BUY' ? 'pos' : 'neg'}>{o.side}</Badge>
                       </td>
-                      <td className="px-2 py-1 text-2xs text-t1">{o.type}</td>
+                      <td className="px-2 py-1 text-2xs text-t1">{o.type}{o.trigger_price != null ? ' @ ' + fmtPrice(o.trigger_price, digits) : ''}</td>
                       <td className="px-2 py-1 cf-num text-right text-t1">{o.qty}</td>
                       <td className="px-2 py-1 cf-num text-right text-t1">
                         {o.limit_price != null ? fmtPrice(o.limit_price, digits) : '—'}
@@ -263,7 +264,7 @@ export default function ExecutionPage() {
 
       <Panel
         title="Executions"
-        subtitle={execList.length === 0 ? 'No fills yet' : `${execList.length} fill(s) · PAPER venue`}
+        subtitle={execList.length === 0 ? 'No fills yet' : `${execList.length} fill(s) - PAPER venue`}
         density="tight"
       >
         {execList.length === 0 ? (
