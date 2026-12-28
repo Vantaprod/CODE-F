@@ -335,7 +335,7 @@ export default function ExecutionPage() {
               <thead>
                 <tr className="border-b border-line">
                   <th className="cf-label px-2 py-1.5 text-left">Symbol</th>
-                  <th className="cf-label px-2 py-1.5 text-right">  Exec Qty</th>
+                  <th className="cf-label px-2 py-1.5 text-right">  Total Exec Qty</th>
                   <th className="cf-label px-2 py-1.5 text-right">Position Qty</th>
                   <th className="cf-label px-2 py-1.5 text-left">Status</th>
                 </tr>
