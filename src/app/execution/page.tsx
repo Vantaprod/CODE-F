@@ -164,12 +164,12 @@ export default function ExecutionPage() {
     <div className="space-y-3">
       <SectionHeader
         title="Execution"
-        description="Order lifecycle, fills, rejections and reconciliation from the paper trading engine. Live broker is not connected — every fill here is PAPER venue."
+        description="Order lifecycle, fills, rejections and reconciliation from the paper trading engine. Live broker is not connected   every fill here is PAPER venue."
         right={<Badge tone="accent">PAPER ENGINE ACTIVE</Badge>}
       />
 
       <div className="border border-accent/40 bg-accent/5 px-3 py-2 text-xs text-accent">
-        <div className="font-semibold">PAPER EXECUTION — NO LIVE BROKER</div>
+        <div className="font-semibold">PAPER EXECUTION   NO LIVE BROKER</div>
         <div className="mt-0.5 text-t1">
           Orders submitted from the Trading Terminal in PAPER TRADING mode route through the fail-closed risk engine to the paper broker.
           Fills are recorded in SQLite against the paper account. No external exchange or broker receives an order.
@@ -184,13 +184,13 @@ export default function ExecutionPage() {
           <Stat label="Open" value={String(counts.open)} tone="accent" />
           <Stat label="Rejected" value={String(counts.rejected)} tone="neg" hint={counts.riskRejected + ' by risk engine'} />
           <Stat label="In-flight" value={String(counts.pending)} />
-          <Stat label="Latency p50 / p95" value={latencies.length > 0 ? Math.round(p50) + ' / ' + Math.round(p95) + ' ms' : '—'} hint="ack-to-fill" />
+          <Stat label="Latency p50 / p95" value={latencies.length > 0 ? Math.round(p50) + ' / ' + Math.round(p95) + ' ms' : '-'} hint="ack-to-fill" />
         </div>
       </Panel>
 
       <Panel
         title="Orders"
-        subtitle={orderList.length === 0 ? 'No orders yet' : `${orderList.length} order(s) · newest first`}
+        subtitle={orderList.length === 0 ? 'No orders yet' : `${orderList.length} order(s)   newest first`}
         density="tight"
       >
         {cancelMsg ? (
@@ -233,7 +233,7 @@ export default function ExecutionPage() {
                       <td className="px-2 py-1 text-2xs text-t1">{o.type}{o.trigger_price != null ? ' @ ' + fmtPrice(o.trigger_price, digits) : ''}</td>
                       <td className="px-2 py-1 cf-num text-right text-t1">{o.qty}</td>
                       <td className="px-2 py-1 cf-num text-right text-t1">
-                        {o.limit_price != null ? fmtPrice(o.limit_price, digits) : '—'}
+                        {o.limit_price != null ? fmtPrice(o.limit_price, digits) : '-'}
                       </td>
                       <td className="px-2 py-1">
                         <Badge tone={statusTone(o.status)}>{o.status}</Badge>
@@ -249,7 +249,7 @@ export default function ExecutionPage() {
                             onClick={() => handleCancel(o.id)}
                             className="cf-focus border border-warn/60 bg-warn/10 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wider text-warn hover:bg-warn/20 disabled:opacity-50"
                           >
-                            {cancellingId === o.id ? '…' : 'CANCEL'}
+                            {cancellingId === o.id ? '...' : 'CANCEL'}
                           </button>
                         ) : null}
                       </td>
@@ -335,7 +335,7 @@ export default function ExecutionPage() {
               <thead>
                 <tr className="border-b border-line">
                   <th className="cf-label px-2 py-1.5 text-left">Symbol</th>
-                  <th className="cf-label px-2 py-1.5 text-right">Σ Exec Qty</th>
+                  <th className="cf-label px-2 py-1.5 text-right">  Exec Qty</th>
                   <th className="cf-label px-2 py-1.5 text-right">Position Qty</th>
                   <th className="cf-label px-2 py-1.5 text-left">Status</th>
                 </tr>
