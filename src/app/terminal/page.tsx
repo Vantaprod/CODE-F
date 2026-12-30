@@ -879,6 +879,8 @@ export default function TerminalPage() {
                     showVolume={showVolume}
                     tool="none"
                     onComplete={() => {}}
+                    visibleCount={visibleCount}
+                    onZoom={handleZoom}
                   />
                 </div>
               ) : null}
