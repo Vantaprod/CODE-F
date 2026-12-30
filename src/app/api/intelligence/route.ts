@@ -3,6 +3,7 @@ import { requireAuth } from '@/server/auth';
 import { ensureAuxTables } from '@/server/aux-tables';
 import { getCandles } from '@/lib/adapters/registry';
 import { getDb } from '@/server/db';
+import { getLatestBriefing } from '@/server/briefing';
 
 export const dynamic = 'force-dynamic';
 
@@ -169,6 +170,27 @@ function buildHeadlines(groups: SeriesGroup[]): Headline[] {
   return out.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
 }
 
+function buildBriefingHeadlines(): Headline[] {
+  try {
+    const briefing = getLatestBriefing();
+    if (!briefing) return [];
+    const ts = briefing.generated_at;
+    const items: Headline[] = [];
+    items.push({ id: 'brf-' + briefing.id + '-title', time: ts, title: briefing.title + ' - ' + briefing.summary, source: 'XYROX-F Briefing', tag: 'breaking' });
+    const content = briefing.content;
+    (content.highlights ?? []).slice(0, 5).forEach((h, i) => {
+      items.push({ id: 'brf-' + briefing.id + '-hl-' + i, time: ts, title: h, source: 'XYROX-F Briefing', tag: 'macro' });
+    });
+    (content.risks ?? []).slice(0, 3).forEach((r, i) => {
+      items.push({ id: 'brf-' + briefing.id + '-rk-' + i, time: ts, title: r, source: 'XYROX-F Briefing', tag: 'macro' });
+    });
+    return items;
+  } catch (e) {
+    console.error('[intelligence] briefing headlines error:', e);
+    return [];
+  }
+}
+
 export async function GET(req: NextRequest) {
   const auth = requireAuth(req);
   if (!auth.ok) return auth.error;
@@ -226,7 +248,7 @@ export async function GET(req: NextRequest) {
     }
 
     const bankEvents = seedBankEvents();
-    const headlines = buildHeadlines(groups);
+    const headlines = [...buildBriefingHeadlines(), ...buildHeadlines(groups)].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
 
     return NextResponse.json({
       ok: true,
