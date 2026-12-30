@@ -155,6 +155,8 @@ type ChartProps = {
   showVwap: boolean;
   showVolume: boolean;
   tool: DrawingTool;
+  visibleCount: number;
+  onZoom: (dir: 1 | -1) => void;
   onComplete: (data: {
     kind: 'trendline' | 'horizontal' | 'rectangle' | 'fib';
     price1: number;
@@ -167,12 +169,12 @@ type ChartProps = {
 function Chart({
   candles, annotations, digits, chartType,
   showSma, showBB, showVwap, showVolume,
-  tool, onComplete,
+  tool, onComplete, visibleCount, onZoom,
 }: ChartProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [drawing, setDrawing] = useState<{ tool: DrawingTool; x1: number; y1: number; x2: number; y2: number } | null>(null);
 
-  const data = candles.slice(-120);
+  const data = candles.slice(-visibleCount);
   if (data.length < 2) {
     return <div className="flex h-56 items-center justify-center text-xs text-t2">Waiting for candles...</div>;
   }
@@ -339,7 +341,7 @@ function Chart({
 
   return (
     <div className="relative">
-      <svg ref={svgRef} viewBox={'0 0 ' + W + ' ' + H}
+      <svg ref={svgRef} onWheel={(e) => { e.preventDefault(); onZoom(e.deltaY < 0 ? 1 : -1); }} viewBox={'0 0 ' + W + ' ' + H}
         className={cn('w-full select-none', tool !== 'none' && 'cursor-crosshair')}
         onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={onCancel}>
         <line x1={PAD} y1={y(max)} x2={W - PAD} y2={y(max)} stroke="#1e335c" strokeWidth="1" />
@@ -503,6 +505,7 @@ export default function TerminalPage() {
   const [fullscreen, setFullscreen] = useState(false);
   const [multiChart, setMultiChart] = useState(false);
   const [symbol2, setSymbol2] = useState('ETHUSD');
+  const [visibleCount, setVisibleCount] = useState(120);
 
   const [candles, setCandles] = useState<Candle[]>([]);
   const [candles2, setCandles2] = useState<Candle[]>([]);
@@ -526,8 +529,8 @@ export default function TerminalPage() {
   const [trades, setTrades] = useState<any[]>([]);
   const [tab, setTab] = useState<'positions' | 'orders' | 'history'>('positions');
 
-  const [leftW, setLeftW] = useState(280);
-  const [rightW, setRightW] = useState(300);
+  const [leftW, setLeftW] = useState(240);
+  const [rightW, setRightW] = useState(260);
   const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startW: number } | null>(null);
 
   const inst = INSTRUMENT_BY_SYMBOL[symbol];
@@ -576,7 +579,7 @@ export default function TerminalPage() {
     const acct = await getJson('/api/account');
     setPositions(acct?.data?.positions ?? acct?.positions ?? []);
     setOrders(acct?.data?.orders ?? acct?.orders ?? []);
-    const tr = await getJson('/api/trades');
+    const tr = await getJson('/api/trades?symbol=' + symbol + '&limit=50');
     const trArr = tr?.data?.trades ?? tr?.trades ?? (Array.isArray(tr?.data) ? tr.data : []);
     setTrades(Array.isArray(trArr) ? trArr : []);
   };
@@ -612,6 +615,10 @@ export default function TerminalPage() {
     const t = setInterval(scan, 5000);
     return () => clearInterval(t);
   }, []);
+
+  const handleZoom = (dir: 1 | -1) => {
+    setVisibleCount((c) => Math.max(20, Math.min(400, dir === 1 ? Math.round(c / 1.25) : Math.round(c * 1.25))));
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -681,7 +688,7 @@ export default function TerminalPage() {
   const bids: any[] = ((orderBook?.bids ?? (orderBook as any)?.bidsList ?? []) as any[]).slice(0, 8);
   const asks: any[] = ((orderBook?.asks ?? (orderBook as any)?.asksList ?? []) as any[]).slice(0, 8);
 
-  const data = candles.slice(-120);
+  const data = candles.slice(-visibleCount);
   const closes = data.map((c) => c.c);
   const cw = data.length > 1 ? (W - PAD * 2) / data.length : 1;
 
@@ -732,6 +739,9 @@ export default function TerminalPage() {
             className={cn('cf-focus border px-2 py-1 text-2xs', chartType === 'line' ? 'border-accent text-accent' : 'border-line text-t2')}>
             {chartType === 'line' ? 'Line' : 'Candles'}
           </button>
+          <button type="button" onClick={() => handleZoom(1)} className="cf-focus border border-line px-2 py-1 text-2xs text-t2 hover:text-t0">Zoom In</button>
+          <button type="button" onClick={() => handleZoom(-1)} className="cf-focus border border-line px-2 py-1 text-2xs text-t2 hover:text-t0">Zoom Out</button>
+          <button type="button" onClick={() => setVisibleCount(120)} className="cf-focus border border-line px-2 py-1 text-2xs text-t2 hover:text-t0">Reset Zoom</button>
           <button type="button" onClick={() => setFullscreen((v) => !v)}
             className="cf-focus border border-line px-2 py-1 text-2xs text-t2 hover:text-t0">
             {fullscreen ? 'Exit' : 'Fullscreen'}
@@ -840,6 +850,8 @@ export default function TerminalPage() {
                   showVolume={showVolume}
                   tool={tool}
                   onComplete={onAnnotationComplete}
+                  visibleCount={visibleCount}
+                  onZoom={handleZoom}
                 />
                 {showRsi && rsiArr ? (
                   <IndicatorMini title="RSI 14" values={rsiArr} yMin={0} yMax={100} color="#a855f7" band={[30, 70]} cw={cw} pad={PAD} />

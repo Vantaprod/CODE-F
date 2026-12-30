@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireAuth } from '@/server/auth';
+import { ensureAuxTables } from '@/server/aux-tables';
 import { getDb, getSetting, setSetting } from '@/server/db';
 import { listDeployments, evaluateAllActive } from '@/server/strategy-runner';
 
@@ -11,6 +12,7 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.error;
   try {
     const db = getDb();
+    ensureAuxTables(db);
     const deployments = listDeployments();
     const positions = db.prepare('SELECT * FROM positions WHERE account_id = ?').all('paper-1');
     const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get('paper-1') as any;
@@ -53,6 +55,7 @@ export async function POST(req: NextRequest) {
     if (action === 'scan') {
       const result = await evaluateAllActive();
       const db = getDb();
+    ensureAuxTables(db);
       const id = 'act-' + crypto.randomBytes(6).toString('hex');
       db.prepare('INSERT INTO autonomous_activity (id, at, type, symbol, message, detail_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(id, new Date().toISOString(), 'EVALUATION_SCAN', null, 'Evaluated ' + result.evaluated + ' deployment(s), ' + result.errors + ' error(s)', JSON.stringify(result), 'OK');

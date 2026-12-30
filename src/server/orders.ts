@@ -23,8 +23,9 @@ function ensureOrdersSchema(): void {
     if (!hasOriginal) {
       db.exec('ALTER TABLE orders ADD COLUMN original_type TEXT');
     }
-  } catch {
-    // safe to ignore
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error('[orders] ensureOrdersSchema error:', e);
   }
 }
 
@@ -49,15 +50,23 @@ export async function submitOrder(params: {
   const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get('paper-1') as AccountRow | undefined;
   if (!account) return { ok: false, error: 'Paper account not found.' };
 
-  db.prepare(
-    'INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at, original_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    db.prepare(
+    'INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   ).run(
     params.clientOrderId, account.id, params.symbol, params.side, params.type,
     params.qty, params.limitPrice ?? null, params.triggerPrice ?? null,
     'PENDING', now, now,
-    params.type,
-    params.type,
   );
+
+  // Best-effort: record the pre-trigger type. If the column does not exist on
+  // this DB (migration failed or DB predates the change), the order still
+  // succeeds and original_type simply stays NULL.
+  try {
+    db.prepare('UPDATE orders SET original_type = ? WHERE id = ?').run(params.type, params.clientOrderId);
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[orders] could not set original_type (column may be missing):', e);
+  }
 
   logAudit({
     category: 'ORDER', actor, action: 'ORDER_SUBMITTED', target: params.clientOrderId,

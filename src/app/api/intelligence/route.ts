@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/server/auth';
+import { ensureAuxTables } from '@/server/aux-tables';
 import { getCandles } from '@/lib/adapters/registry';
 import { getDb } from '@/server/db';
 
@@ -206,6 +207,7 @@ export async function GET(req: NextRequest) {
 
     // Persist/refresh economic calendar seed (idempotent by id)
     const db = getDb();
+    ensureAuxTables(db);
     const events = seedEconomicEvents();
     const upsert = db.prepare(`
       INSERT INTO economic_events (id, event_time, country, impact, event_name, category, actual, forecast, previous, deviation)

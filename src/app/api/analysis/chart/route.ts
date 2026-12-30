@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireAuth } from '@/server/auth';
+import { ensureAuxTables } from '@/server/aux-tables';
 import { getDb } from '@/server/db';
 import { getCandles } from '@/lib/adapters/registry';
 import { analyzeChart } from '@/server/chart-analysis';
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getDb();
+    ensureAuxTables(db);
     const now = new Date().toISOString();
     const runId = 'an-' + crypto.randomBytes(6).toString('hex');
     db.prepare(

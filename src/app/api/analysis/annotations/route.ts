@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireAuth } from '@/server/auth';
+import { ensureAuxTables } from '@/server/aux-tables';
 import { getDb } from '@/server/db';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +13,7 @@ export async function GET(req: NextRequest) {
   const symbol = url.searchParams.get('symbol');
   const tf = url.searchParams.get('tf');
   const db = getDb();
+    ensureAuxTables(db);
   let rows: any[];
   if (symbol && tf) {
     rows = db.prepare('SELECT * FROM chart_annotations WHERE symbol = ? AND tf = ? ORDER BY created_at DESC LIMIT 200').all(symbol.toUpperCase(), tf);
@@ -36,6 +38,7 @@ export async function POST(req: NextRequest) {
     const price2 = (body as any).price2 != null ? Number((body as any).price2) : null;
     if (!symbol) return NextResponse.json({ ok: false, error: 'symbol is required' }, { status: 400 });
     const db = getDb();
+    ensureAuxTables(db);
     const id = 'cn-' + crypto.randomBytes(6).toString('hex');
     db.prepare(
       'INSERT INTO chart_annotations (id, symbol, tf, kind, label, price1, price2, time1, time2, color, confidence, strategy, meta_json, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
