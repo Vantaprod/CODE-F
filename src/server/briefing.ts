@@ -91,20 +91,20 @@ export async function generateWeeklyBriefing(opts?: { createNotification?: boole
   const equity = cash + positionsValue;
 
   const highlights: string[] = [];
-  highlights.push(`${ordersSubmitted} order(s) submitted — ${ordersFilled} filled, ${ordersRejected} rejected, ${ordersCancelled} cancelled`);
+  highlights.push(`${ordersSubmitted} order(s) submitted  -  ${ordersFilled} filled, ${ordersRejected} rejected, ${ordersCancelled} cancelled`);
   if (acct) {
     const pnl = acct.realized_pnl ?? 0;
-    highlights.push(`Paper account — cash $${cash.toFixed(2)}, realised P&L ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}, ${positions.length} open position(s)`);
+    highlights.push(`Paper account  -  cash $${cash.toFixed(2)}, realised P&L ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}, ${positions.length} open position(s)`);
     highlights.push(`Estimated equity $${equity.toFixed(2)} (cash + live marks)`);
   }
   if (notifCount > 0) highlights.push(`${notifCount} notification(s) generated in the last 7 days`);
   const biggest = market.slice().sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
-  if (biggest) highlights.push(`Largest weekly move — ${biggest.symbol} ${biggest.change_pct >= 0 ? '+' : ''}${biggest.change_pct.toFixed(2)}%`);
+  if (biggest) highlights.push(`Largest weekly move  -  ${biggest.symbol} ${biggest.change_pct >= 0 ? '+' : ''}${biggest.change_pct.toFixed(2)}%`);
 
   const risks: string[] = [];
-  if (highVol >= 2) risks.push(`${highVol} asset(s) moved more than 3% — elevated volatility regime`);
+  if (highVol >= 2) risks.push(`${highVol} asset(s) moved more than 3%  -  elevated volatility regime`);
   const vix = market.find((m) => m.symbol === 'VIX');
-  if (vix && vix.last > 20) risks.push(`VIX at ${vix.last.toFixed(2)} — above 20`);
+  if (vix && vix.last > 20) risks.push(`VIX at ${vix.last.toFixed(2)}  -  above 20`);
   if (acct && acct.peak_equity > 0) {
     const dd = ((acct.peak_equity - equity) / acct.peak_equity) * 100;
     if (dd > 10) risks.push(`Drawdown ${dd.toFixed(1)}% from peak equity $${acct.peak_equity.toFixed(2)}`);
@@ -114,9 +114,9 @@ export async function generateWeeklyBriefing(opts?: { createNotification?: boole
   }
   if (risks.length === 0) risks.push('No material risk flags in the current window');
 
-  const title = `Weekly Global Briefing — ${now.toISOString().slice(0, 10)}`;
+  const title = `Weekly Global Briefing  -  ${now.toISOString().slice(0, 10)}`;
   const summary =
-    `${regime} regime · ${market.length} instruments · ${ordersFilled}/${ordersSubmitted} orders filled · cash $${cash.toFixed(2)} · realised P&L ${(acct?.realized_pnl ?? 0) >= 0 ? '+' : ''}$${(acct?.realized_pnl ?? 0).toFixed(2)}`;
+    `${regime} regime  |  ${market.length} instruments  |  ${ordersFilled}/${ordersSubmitted} orders filled  |  cash $${cash.toFixed(2)}  |  realised P&L ${(acct?.realized_pnl ?? 0) >= 0 ? '+' : ''}$${(acct?.realized_pnl ?? 0).toFixed(2)}`;
 
   const content: BriefingContent = {
     regime: { overall: regime, breadth_pct: Number(breadth.toFixed(1)), high_vol_count: highVol },
@@ -137,7 +137,7 @@ export async function generateWeeklyBriefing(opts?: { createNotification?: boole
         category: 'weekly-briefing',
         severity: 'info',
         headline: title,
-        detail: summary + ' — highlights: ' + highlights.slice(0, 2).join(' · '),
+        detail: summary + '  -  highlights: ' + highlights.slice(0, 2).join('  |  '),
         source: 'briefing',
       });
     } catch (e) {

@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRoleOrApiKey } from '@/server/auth';
 import { logAudit } from '@/server/audit';
 import { listDeployments, createDeployment } from '@/server/strategy-runner';
+import { runBacktest } from '@/lib/backtest';
 import type { StrategyType, BacktestParams } from '@/lib/backtest';
+import { getCandles } from '@/lib/adapters/registry';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,6 +43,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
+        // Server-side backtest fallback: if the client did not provide stats,
+    // compute them from recent candles so backtest_stats_json is populated.
+    let computedBacktestStats: any = null;
+    if (backtestStats && typeof backtestStats === 'object' && Object.keys(backtestStats as any).length > 0) {
+      computedBacktestStats = { ...(backtestStats as any), backtestSource: 'client' };
+    } else {
+      try {
+        const candleRes = await getCandles(sym, String(tf), 200);
+        if (candleRes.ok && candleRes.data && candleRes.data.length >= 30) {
+          const bt = runBacktest({
+            strategyType: strategyType as StrategyType,
+            params: (params ?? {}) as BacktestParams,
+            candles: candleRes.data,
+            feeBps: 5,
+            slippageBps: 2,
+            initialCapital: 10000,
+          });
+          computedBacktestStats = {
+            backtestSource: 'server',
+            computedAt: new Date().toISOString(),
+            bars: candleRes.data.length,
+            ...bt.metrics,
+          };
+        } else {
+          computedBacktestStats = { backtestSource: 'server', error: 'insufficient candles' };
+        }
+      } catch (e) {
+        console.error('[deploy] backtest fallback failed:', e);
+        computedBacktestStats = { backtestSource: 'server', error: String(e) };
+      }
+    }
+
     const deployment = createDeployment({
       libraryId: String(libraryId),
       name: String(name),
@@ -52,7 +86,7 @@ export async function POST(req: NextRequest) {
       stopLossPct: typeof stopLossPct === 'number' ? stopLossPct : 0,
       takeProfitPct: typeof takeProfitPct === 'number' ? takeProfitPct : 0,
       trailingStopPct: typeof trailingStopPct === 'number' ? trailingStopPct : 0,
-      backtestStats: backtestStats && typeof backtestStats === 'object' ? backtestStats : null,
+      backtestStats: computedBacktestStats,
     });
     logAudit({
       category: 'STRATEGY',

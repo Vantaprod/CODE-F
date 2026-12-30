@@ -257,7 +257,7 @@ export async function GET(req: NextRequest) {
         groups,
         centralBankEvents: bankEvents,
         economicCalendar: {
-          source: 'XYROX-F Schedule (seed) — live actuals enabled when calendar provider is configured',
+          source: 'XYROX-F Schedule (seed)   live actuals enabled when calendar provider is configured',
           events,
         },
         headlines,
