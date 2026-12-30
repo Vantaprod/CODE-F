@@ -15,6 +15,7 @@ type OrderRow = {
   qty: number;
   limit_price: number | null;
   trigger_price?: number | null;
+  original_type?: string | null;
   status: string;
   status_reason: string | null;
   risk_decision_json: string | null;
@@ -230,7 +231,7 @@ export default function ExecutionPage() {
                       <td className="px-2 py-1">
                         <Badge tone={o.side === 'BUY' ? 'pos' : 'neg'}>{o.side}</Badge>
                       </td>
-                      <td className="px-2 py-1 text-2xs text-t1">{o.type}{o.trigger_price != null ? ' @ ' + fmtPrice(o.trigger_price, digits) : ''}</td>
+                      <td className="px-2 py-1 text-2xs text-t1">{o.type}{o.original_type && o.original_type !== o.type ? ' (was ' + o.original_type + ')' : ''}{o.trigger_price != null ? ' @ ' + fmtPrice(o.trigger_price, digits) : ''}</td>
                       <td className="px-2 py-1 cf-num text-right text-t1">{o.qty}</td>
                       <td className="px-2 py-1 cf-num text-right text-t1">
                         {o.limit_price != null ? fmtPrice(o.limit_price, digits) : '-'}
