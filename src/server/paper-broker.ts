@@ -18,9 +18,24 @@ export function cancelOrder(orderId: string, accountId = 'paper-1'): { ok: boole
   const db = getDb();
   const row = db.prepare('SELECT * FROM orders WHERE id = ? AND account_id = ?').get(orderId, accountId) as any;
   if (!row) return { ok: false, reason: 'Order not found' };
-  if (row.status !== 'OPEN') return { ok: false, reason: 'Cannot cancel: order status is ' + row.status };
+  if (row.status !== 'OPEN' && row.status !== 'WAITING_FOR_ENTRY') {
+    return { ok: false, reason: 'Cannot cancel: order status is ' + row.status };
+  }
+  const now = new Date().toISOString();
   db.prepare('UPDATE orders SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?')
-    .run('CANCELLED', 'Cancelled by user', new Date().toISOString(), orderId);
+    .run('CANCELLED', 'Cancelled by user', now, orderId);
+  if (row.oco_role === 'entry' && row.oco_group_id) {
+    try {
+      const res = db.prepare(
+        "UPDATE orders SET status = 'CANCELLED', status_reason = 'Parent entry cancelled', updated_at = ? WHERE oco_group_id = ? AND id != ? AND status IN ('WAITING_FOR_ENTRY', 'OPEN')"
+      ).run(now, row.oco_group_id, orderId);
+      if (res.changes > 0) {
+        console.log('[paper-broker] cascaded cancel to ' + res.changes + ' sibling(s) in group ' + row.oco_group_id);
+      }
+    } catch (e) {
+      console.warn('[paper-broker] cascade cancel failed:', e);
+    }
+  }
   return { ok: true };
 }
 

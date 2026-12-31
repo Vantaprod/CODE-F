@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const actor = auth.actor;
   try {
     const body = await req.json();
-    const { clientOrderId, symbol, side, type, qty, limitPrice, triggerPrice } = body;
+    const { clientOrderId, symbol, side, type, qty, limitPrice, triggerPrice, stopLoss, takeProfit } = body;
     if (!clientOrderId || !symbol || !side || !type || !qty) {
       return NextResponse.json({ ok: false, error: 'Missing required fields' }, { status: 400 });
     }
@@ -42,6 +42,8 @@ export async function POST(req: NextRequest) {
       qty: Number(qty),
       limitPrice: limitPrice != null ? Number(limitPrice) : undefined,
       triggerPrice: triggerPrice != null ? Number(triggerPrice) : undefined,
+      stopLoss: stopLoss != null ? Number(stopLoss) : undefined,
+      takeProfit: takeProfit != null ? Number(takeProfit) : undefined,
       actor,
     });
 

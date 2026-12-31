@@ -23,9 +23,55 @@ function ensureOrdersSchema(): void {
     if (!hasOriginal) {
       db.exec('ALTER TABLE orders ADD COLUMN original_type TEXT');
     }
+    const hasOcoGroup = cols.some((c) => c.name === 'oco_group_id');
+    if (!hasOcoGroup) {
+      db.exec('ALTER TABLE orders ADD COLUMN oco_group_id TEXT');
+    }
+    const hasOcoRole = cols.some((c) => c.name === 'oco_role');
+    if (!hasOcoRole) {
+      db.exec('ALTER TABLE orders ADD COLUMN oco_role TEXT');
+    }
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[orders] ensureOrdersSchema error:', e);
+  }
+}
+
+function createBracketExits(params: {
+  ocoGroupId: string;
+  accountId: string;
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  qty: number;
+  stopLoss?: number;
+  takeProfit?: number;
+  entryStatus: 'FILLED' | 'OPEN';
+}): void {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const exitSide: 'BUY' | 'SELL' = params.side === 'BUY' ? 'SELL' : 'BUY';
+  const exitStatus = params.entryStatus === 'FILLED' ? 'OPEN' : 'WAITING_FOR_ENTRY';
+  const hasSL = params.stopLoss != null && Number.isFinite(params.stopLoss);
+  const hasTP = params.takeProfit != null && Number.isFinite(params.takeProfit);
+
+  if (hasSL) {
+    const slId = 'sl-' + params.ocoGroupId;
+    db.prepare('INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(slId, params.accountId, params.symbol, exitSide, 'STOP', params.qty, null, params.stopLoss, exitStatus, now, now);
+    try {
+      db.prepare('UPDATE orders SET original_type = ?, oco_group_id = ?, oco_role = ? WHERE id = ?')
+        .run('STOP', params.ocoGroupId, 'stop_loss', slId);
+    } catch (e) { console.warn('[orders] could not set oco fields for SL:', e); }
+  }
+
+  if (hasTP) {
+    const tpId = 'tp-' + params.ocoGroupId;
+    db.prepare('INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(tpId, params.accountId, params.symbol, exitSide, 'LIMIT', params.qty, params.takeProfit, null, exitStatus, now, now);
+    try {
+      db.prepare('UPDATE orders SET original_type = ?, oco_group_id = ?, oco_role = ? WHERE id = ?')
+        .run('LIMIT', params.ocoGroupId, 'take_profit', tpId);
+    } catch (e) { console.warn('[orders] could not set oco fields for TP:', e); }
   }
 }
 
@@ -37,6 +83,8 @@ export async function submitOrder(params: {
   qty: number;
   limitPrice?: number;
   triggerPrice?: number;
+  stopLoss?: number;
+  takeProfit?: number;
   actor?: string;
 }): Promise<SubmitResult> {
   ensureOrdersSchema();
@@ -49,6 +97,11 @@ export async function submitOrder(params: {
   const now = new Date().toISOString();
   const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get('paper-1') as AccountRow | undefined;
   if (!account) return { ok: false, error: 'Paper account not found.' };
+
+  const hasSL = params.stopLoss != null && Number.isFinite(params.stopLoss);
+  const hasTP = params.takeProfit != null && Number.isFinite(params.takeProfit);
+  const hasBracket = hasSL || hasTP;
+  const ocoGroupId = hasBracket ? ('oco-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)) : null;
 
     db.prepare(
     'INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, trigger_price, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -134,6 +187,14 @@ export async function submitOrder(params: {
         detail: { type: params.type, triggerPrice, last: quotePrice }, outcome: 'OK',
       });
       const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.clientOrderId) as OrderRow;
+      if (ocoGroupId) {
+        try {
+          createBracketExits({
+            ocoGroupId, accountId: account.id, symbol: params.symbol, side: params.side, qty: params.qty,
+            stopLoss: params.stopLoss, takeProfit: params.takeProfit, entryStatus: 'OPEN',
+          });
+        } catch (e) { console.warn('[orders] bracket exits creation failed (entry OPEN):', e); }
+      }
       return { ok: true, order: updated, decision };
     }
     effectiveType = params.type === 'STOP' ? 'MARKET' : 'LIMIT';
@@ -166,6 +227,15 @@ export async function submitOrder(params: {
   });
 
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.clientOrderId) as OrderRow;
+  if (ocoGroupId && (updated.status === 'FILLED' || updated.status === 'OPEN')) {
+    try {
+      createBracketExits({
+        ocoGroupId, accountId: account.id, symbol: params.symbol, side: params.side, qty: params.qty,
+        stopLoss: params.stopLoss, takeProfit: params.takeProfit,
+        entryStatus: updated.status === 'FILLED' ? 'FILLED' : 'OPEN',
+      });
+    } catch (e) { console.warn('[orders] bracket exits creation failed:', e); }
+  }
   return {
     ok: true, order: updated, decision,
     fill: fill.executionId ? { executionId: fill.executionId, price: fill.fillPrice!, qty: fill.fillQty!, fee: fill.fee! } : undefined,
