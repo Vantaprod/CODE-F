@@ -16,6 +16,7 @@ export function getDb(): DatabaseSync {
   db.exec('PRAGMA foreign_keys = ON;');
   initSchema(db);
   migratePositionV2(db);
+  migrateAccountsV2(db);
   dbInstance = db;
   return db;
 }
@@ -70,7 +71,56 @@ function initSchema(db: DatabaseSync) {
       created_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_position_events_position ON position_events(position_id, created_at);
-    CREATE INDEX IF NOT EXISTS idx_position_events_account ON position_events(account_id, created_at);    CREATE TABLE IF NOT EXISTS orders (
+    CREATE INDEX IF NOT EXISTS idx_position_events_account ON position_events(account_id, created_at);
+    CREATE TABLE IF NOT EXISTS brokers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      class TEXT NOT NULL,
+      supported_asset_classes TEXT,
+      is_enabled INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO brokers (id, name, class, supported_asset_classes, is_enabled, created_at)
+      VALUES ('paper', 'Paper Trading', 'paper', '["crypto","fx","equity","commodity","index"]', 1, '2026-01-01T00:00:00Z');
+    INSERT OR IGNORE INTO brokers (id, name, class, supported_asset_classes, is_enabled, created_at)
+      VALUES ('mt5', 'MetaTrader 5', 'forex', '["fx","commodity","index","equity"]', 0, '2026-01-01T00:00:00Z');
+
+    CREATE TABLE IF NOT EXISTS account_connections (
+      account_id TEXT PRIMARY KEY,
+      broker_id TEXT NOT NULL,
+      broker_login TEXT NOT NULL,
+      broker_server TEXT NOT NULL,
+      encrypted_password_ref TEXT NOT NULL,
+      account_mode TEXT NOT NULL,
+      hedging_mode TEXT,
+      worker_endpoint TEXT NOT NULL,
+      worker_secret_ref TEXT NOT NULL,
+      symbol_mapping_profile TEXT,
+      worker_status TEXT NOT NULL DEFAULT 'unconfigured',
+      last_heartbeat_at TEXT,
+      last_connected_at TEXT,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_decisions (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      client_order_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      source TEXT NOT NULL,
+      allow INTEGER NOT NULL,
+      code TEXT,
+      reason TEXT,
+      checks_json TEXT,
+      consumed INTEGER NOT NULL DEFAULT 0,
+      consumed_at TEXT,
+      consumed_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_gateway_decisions_client_order ON gateway_decisions(client_order_id);
+    CREATE INDEX IF NOT EXISTS idx_gateway_decisions_account ON gateway_decisions(account_id);    CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,
       account_id TEXT NOT NULL,
       symbol TEXT NOT NULL,
@@ -371,6 +421,21 @@ function initSchema(db: DatabaseSync) {
   try { db.exec("ALTER TABLE api_keys ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer'"); } catch {}
 }
 
+
+export function migrateAccountsV2(db: DatabaseSync): void {
+  try {
+    const cols = db.prepare('PRAGMA table_info(accounts)').all() as Array<{ name: string }>;
+    if (cols.length === 0) return;
+    if (!cols.some((c) => c.name === 'account_type')) {
+      db.exec("ALTER TABLE accounts ADD COLUMN account_type TEXT NOT NULL DEFAULT 'paper'");
+      // eslint-disable-next-line no-console
+      console.log('[db] accounts v2: account_type column added');
+    }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error('[db] migrateAccountsV2 failed:', e);
+  }
+}
 
 export function migratePositionV2(db: DatabaseSync): void {
   const cols = db.prepare('PRAGMA table_info(positions)').all() as Array<{ name: string }>;
