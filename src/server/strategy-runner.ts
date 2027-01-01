@@ -184,7 +184,7 @@ function insertSignal(
       summary,
     );
   } catch {
-    // Signal logging is non-fatal ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â evaluation continues even if the log write fails
+    // Signal logging is non-fatal   evaluation continues even if the log write fails
   }
 }
 
@@ -198,10 +198,10 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   const db = getDb();
   const now = new Date().toISOString();
 
-  // Mode gate ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â PAPER only
+  // Mode gate   PAPER only
   const mode = getSetting('trading_mode') ?? 'observe';
   if (mode !== 'paper') {
-    const summary = 'Mode is ' + mode + ' ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping evaluation (PAPER only)';
+    const summary = 'Mode is ' + mode + '   skipping evaluation (PAPER only)';
     updateDeployment(db, dep.id, { last_evaluated_at: now, last_signal: 'HOLD', last_eval_summary: summary });
     return { signal: 0, action: 'HOLD', summary };
   }
@@ -209,7 +209,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   // Kill switch gate
   const killSwitch = getSetting('kill_switch_state') ?? 'ARMED';
   if (killSwitch === 'TRIGGERED') {
-    const summary = 'Kill switch is TRIGGERED ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping evaluation';
+    const summary = 'Kill switch is TRIGGERED   skipping evaluation';
     updateDeployment(db, dep.id, { last_evaluated_at: now, last_signal: 'HOLD', last_eval_summary: summary });
     return { signal: 0, action: 'HOLD', summary };
   }
@@ -234,7 +234,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   const lows = candles.map((c) => c.l);
   const lastPrice = closes[closes.length - 1];
 
-  // Position state (shared across deployments on same symbol ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see docs note)
+  // Position state (shared across deployments on same symbol   see docs note)
   const posRow = db.prepare("SELECT qty, avg_price FROM positions WHERE account_id = ? AND state IN ('OPEN','PARTIALLY_CLOSED') AND symbol = ?")
     .get('paper-1', dep.symbol) as { qty: number; avg_price: number } | undefined;
   const currentPosition = posRow?.qty ?? 0;
@@ -246,7 +246,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   const takePct = Number(dep.take_profit_pct ?? 0);
   const trailingPct = Number(dep.trailing_stop_pct ?? 0);
 
-  // Phase 6K: trailing peak tracking â€” update on every eval, reset when flat
+  // Phase 6K: trailing peak tracking   update on every eval, reset when flat
   let effectivePeak = dep.trailing_peak_price ?? 0;
   if (currentPosition !== 0 && trailingPct > 0) {
     const isLongP = currentPosition > 0;
@@ -415,7 +415,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
 
   const roundedQty = Number(orderQty.toFixed(6));
   if (roundedQty <= 0) {
-    const summary = 'Computed qty is zero ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â skipping';
+    const summary = 'Computed qty is zero   skipping';
     updateDeployment(db, dep.id, { last_evaluated_at: now, last_signal: signalLabel, last_eval_summary: summary });
     return { signal, action: 'HOLD', summary };
   }
