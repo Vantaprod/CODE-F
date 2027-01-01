@@ -120,6 +120,13 @@ export async function submitOrder(params: {
     // eslint-disable-next-line no-console
     console.warn('[orders] could not set original_type (column may be missing):', e);
   }
+  if (ocoGroupId) {
+    try {
+      db.prepare('UPDATE orders SET oco_group_id = ?, oco_role = ? WHERE id = ?').run(ocoGroupId, 'entry', params.clientOrderId);
+    } catch (e) {
+      console.warn('[orders] could not set oco fields on entry:', e);
+    }
+  }
 
   logAudit({
     category: 'ORDER', actor, action: 'ORDER_SUBMITTED', target: params.clientOrderId,
@@ -245,9 +252,9 @@ export async function submitOrder(params: {
 let scanning = false;
 
 export async function scanPendingOrders(): Promise<{
-  scanned: number; triggered: number; filled: number; rejected: number; errors: string[];
+  scanned: number; triggered: number; filled: number; rejected: number; promoted: number; cancelled: number; errors: string[];
 }> {
-  const result = { scanned: 0, triggered: 0, filled: 0, rejected: 0, errors: [] as string[] };
+  const result = { scanned: 0, triggered: 0, filled: 0, rejected: 0, promoted: 0, cancelled: 0, errors: [] as string[] };
   if (scanning) { result.errors.push('scan in progress'); return result; }
   scanning = true;
   try {
@@ -256,8 +263,8 @@ export async function scanPendingOrders(): Promise<{
     const now = new Date().toISOString();
 
     const pending = db.prepare(
-      "SELECT * FROM orders WHERE status = 'OPEN' AND type IN ('STOP','STOP_LIMIT') AND trigger_price IS NOT NULL"
-    ).all() as Array<OrderRow & { trigger_price?: number | null }>;
+      "SELECT * FROM orders WHERE status = 'OPEN' AND (type IN ('STOP','STOP_LIMIT') OR type = 'LIMIT')"
+    ).all() as Array<OrderRow & { trigger_price?: number | null; oco_group_id?: string | null; oco_role?: string | null }>;
 
     for (const order of pending) {
       result.scanned++;
@@ -265,37 +272,78 @@ export async function scanPendingOrders(): Promise<{
         const qRes = await getQuote(order.symbol);
         if (!qRes.ok || !qRes.data) { result.errors.push(order.id + ': no quote'); continue; }
         const q = qRes.data;
-        const triggerPrice = Number(order.trigger_price ?? 0);
         const last = q.last;
         const isBuy = order.side === 'BUY';
-        const triggered = isBuy ? last >= triggerPrice : last <= triggerPrice;
-        if (!triggered) continue;
+
+        let shouldFill = false;
+        let newType: 'MARKET' | 'LIMIT' = 'LIMIT';
+
+        if (order.type === 'STOP' || order.type === 'STOP_LIMIT') {
+          const triggerPrice = Number(order.trigger_price ?? 0);
+          if (triggerPrice <= 0) continue;
+          const triggered = isBuy ? last >= triggerPrice : last <= triggerPrice;
+          if (!triggered) continue;
+          newType = order.type === 'STOP' ? 'MARKET' : 'LIMIT';
+          shouldFill = true;
+        } else if (order.type === 'LIMIT') {
+          const limit = Number(order.limit_price ?? 0);
+          if (limit <= 0) continue;
+          const crossed = isBuy ? q.ask <= limit : q.bid >= limit;
+          if (!crossed) continue;
+          newType = 'LIMIT';
+          shouldFill = true;
+        }
+
+        if (!shouldFill) continue;
         result.triggered++;
 
-        const newType: 'MARKET' | 'LIMIT' = order.type === 'STOP' ? 'MARKET' : 'LIMIT';
         db.prepare('UPDATE orders SET type = ?, status = ?, status_reason = ?, updated_at = ? WHERE id = ?')
-          .run(newType, 'RISK_APPROVED', 'Triggered at ' + last + ' -> ' + newType, now, order.id);
+          .run(newType, 'RISK_APPROVED', 'Filling via scanner at ' + last, now, order.id);
 
         const fill = fillOrder({
-          orderId: order.id,
-          accountId: order.account_id,
-          symbol: order.symbol,
-          side: order.side as 'BUY' | 'SELL',
-          type: newType,
-          qty: order.qty,
+          orderId: order.id, accountId: order.account_id, symbol: order.symbol,
+          side: order.side as 'BUY' | 'SELL', type: newType, qty: order.qty,
           limitPrice: order.limit_price ?? undefined,
           quote: { last: q.last, bid: q.bid ?? q.last, ask: q.ask ?? q.last },
         });
 
-        if (fill.ok) {
+        if (fill.ok && fill.newOrderStatus === 'FILLED') {
           result.filled++;
           logAudit({
-            category: 'ORDER', actor: 'scanner',
-            action: fill.newOrderStatus === 'OPEN' ? 'STOP_TRIGGERED_OPEN' : 'STOP_TRIGGERED_FILLED',
-            target: order.id,
-            detail: { triggerPrice, triggerLast: last, newType, fillPrice: fill.fillPrice },
+            category: 'ORDER', actor: 'scanner', action: 'SCANNER_FILLED', target: order.id,
+            detail: { type: newType, fillPrice: fill.fillPrice, qty: fill.fillQty, oco_role: order.oco_role },
             outcome: 'OK',
           });
+          if (order.oco_group_id && order.oco_role && order.oco_role !== 'entry') {
+            const reason = 'OCO sibling filled (' + order.oco_role + ')';
+            const cancelled = db.prepare(
+              "UPDATE orders SET status = 'CANCELLED', status_reason = ?, updated_at = ? WHERE oco_group_id = ? AND id != ? AND status IN ('OPEN', 'WAITING_FOR_ENTRY')"
+            ).run(reason, now, order.oco_group_id, order.id);
+            if (cancelled.changes > 0) {
+              result.cancelled += Number(cancelled.changes);
+              logAudit({
+                category: 'ORDER', actor: 'scanner', action: 'OCO_SIBLING_CANCELLED', target: order.oco_group_id,
+                detail: { filledOrderId: order.id, filledRole: order.oco_role, cancelledCount: cancelled.changes },
+                outcome: 'OK',
+              });
+            }
+          }
+          if (order.oco_group_id && order.oco_role === 'entry') {
+            const promoted = db.prepare(
+              "UPDATE orders SET status = 'OPEN', updated_at = ? WHERE oco_group_id = ? AND status = 'WAITING_FOR_ENTRY'"
+            ).run(now, order.oco_group_id);
+            if (promoted.changes > 0) {
+              result.promoted += Number(promoted.changes);
+              logAudit({
+                category: 'ORDER', actor: 'scanner', action: 'OCO_EXITS_ACTIVATED', target: order.oco_group_id,
+                detail: { entryOrderId: order.id, promotedCount: promoted.changes },
+                outcome: 'OK',
+              });
+            }
+          }
+        } else if (fill.ok && fill.newOrderStatus === 'OPEN') {
+          db.prepare('UPDATE orders SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?')
+            .run('OPEN', 'Crossed trigger but limit not filled', now, order.id);
         } else {
           result.rejected++;
           result.errors.push(order.id + ': ' + (fill.reason ?? 'rejected'));

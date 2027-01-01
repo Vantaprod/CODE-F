@@ -46,7 +46,7 @@ describe('scanner baseline', () => {
     expect(o.status).toBe('OPEN');
   });
 
-  it.skip('OPEN LIMIT fills when crossed (unskipped in commit 2 — OCO fix)', async () => {
+  it('OPEN LIMIT fills when crossed', async () => {
     const db = getDb();
     const now = nowIso();
     db.prepare("INSERT INTO orders (id, account_id, symbol, side, type, qty, limit_price, status, submitted_at, updated_at) VALUES (?, 'paper-1', 'BTCUSD', 'BUY', 'LIMIT', 0.001, 60000, 'OPEN', ?, ?)").run('s-3', now, now);
