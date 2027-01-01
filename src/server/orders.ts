@@ -288,7 +288,7 @@ export async function scanPendingOrders(): Promise<{
         } else if (order.type === 'LIMIT') {
           const limit = Number(order.limit_price ?? 0);
           if (limit <= 0) continue;
-          const crossed = isBuy ? q.ask <= limit : q.bid >= limit;
+          const crossed = isBuy ? (q.ask ?? last) <= limit : (q.bid ?? last) >= limit;
           if (!crossed) continue;
           newType = 'LIMIT';
           shouldFill = true;
