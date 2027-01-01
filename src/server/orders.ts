@@ -11,7 +11,7 @@ export type SubmitResult =
   | { ok: true; order: OrderRow; decision: RiskDecision; fill?: { executionId: string; price: number; qty: number; fee: number } }
   | { ok: false; error: string; decision?: RiskDecision; order?: OrderRow };
 
-function ensureOrdersSchema(): void {
+export function ensureOrdersSchema(): void {
   try {
     const db = getDb();
     const cols = db.prepare('PRAGMA table_info(orders)').all() as Array<{ name: string }>;

@@ -10,7 +10,7 @@ export function getDb(): DatabaseSync {
 
   const dataDir = path.join(process.cwd(), 'data');
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-  const dbPath = path.join(dataDir, 'codef.db');
+  const dbPath = process.env.CODEF_DB_PATH || path.join(dataDir, 'codef.db');
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
