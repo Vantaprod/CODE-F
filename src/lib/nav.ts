@@ -44,6 +44,7 @@ export const NAV: NavGroup[] = [
   {
     title: 'Control',
     items: [
+      { href: '/brokers', label: 'Brokers', icon: 'link', phase: 5, signature: true },
       { href: '/risk', label: 'Risk Management', icon: 'shield', phase: 3 },
       { href: '/portfolio', label: 'Portfolio', icon: 'wallet', phase: 3 },
     ],
