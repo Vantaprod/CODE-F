@@ -235,7 +235,7 @@ export async function evaluateDeployment(dep: DeployedRow): Promise<{
   const lastPrice = closes[closes.length - 1];
 
   // Position state (shared across deployments on same symbol ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see docs note)
-  const posRow = db.prepare('SELECT qty, avg_price FROM positions WHERE account_id = ? AND symbol = ?')
+  const posRow = db.prepare("SELECT qty, avg_price FROM positions WHERE account_id = ? AND state IN ('OPEN','PARTIALLY_CLOSED') AND symbol = ?")
     .get('paper-1', dep.symbol) as { qty: number; avg_price: number } | undefined;
   const currentPosition = posRow?.qty ?? 0;
   const avgPrice = posRow?.avg_price ?? 0;

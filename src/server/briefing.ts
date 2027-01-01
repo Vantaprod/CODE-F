@@ -48,7 +48,7 @@ export async function generateWeeklyBriefing(opts?: { createNotification?: boole
   const periodStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
   const acct = db.prepare('SELECT * FROM accounts WHERE id = ?').get('paper-1') as any;
-  const positions = db.prepare('SELECT symbol, qty, avg_price FROM positions WHERE account_id = ?').all('paper-1') as any[];
+  const positions = db.prepare("SELECT symbol, qty, avg_price FROM positions WHERE account_id = ? AND state IN ('OPEN','PARTIALLY_CLOSED')").all('paper-1') as any[];
 
   const auditCount = (db.prepare('SELECT COUNT(*) AS c FROM audit_log WHERE timestamp >= ?').get(periodStart) as { c: number }).c;
   const ordersSubmitted = (db.prepare("SELECT COUNT(*) AS c FROM audit_log WHERE timestamp >= ? AND action = 'ORDER_SUBMITTED'").get(periodStart) as { c: number }).c;

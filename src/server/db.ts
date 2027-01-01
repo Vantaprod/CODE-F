@@ -15,6 +15,7 @@ export function getDb(): DatabaseSync {
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   initSchema(db);
+  migratePositionV2(db);
   dbInstance = db;
   return db;
 }
@@ -33,17 +34,43 @@ function initSchema(db: DatabaseSync) {
       updated_at TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS positions (
+        CREATE TABLE IF NOT EXISTS positions (
+      id TEXT PRIMARY KEY,
       account_id TEXT NOT NULL,
       symbol TEXT NOT NULL,
+      side TEXT NOT NULL DEFAULT 'long',
       qty REAL NOT NULL,
+      qty_initial REAL NOT NULL,
       avg_price REAL NOT NULL,
+      stop_loss REAL,
+      take_profit REAL,
+      state TEXT NOT NULL DEFAULT 'OPEN',
+      broker_position_id TEXT,
+      source TEXT NOT NULL DEFAULT 'paper',
+      strategy_id TEXT,
       opened_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      PRIMARY KEY (account_id, symbol)
+      closed_at TEXT,
+      close_reason TEXT
     );
+    CREATE INDEX IF NOT EXISTS idx_positions_account_symbol_state ON positions(account_id, symbol, state);
+    CREATE INDEX IF NOT EXISTS idx_positions_source_state ON positions(source, state);
 
-    CREATE TABLE IF NOT EXISTS orders (
+    CREATE TABLE IF NOT EXISTS position_events (
+      id TEXT PRIMARY KEY,
+      position_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      qty_delta REAL,
+      price REAL,
+      broker_position_id TEXT,
+      source TEXT NOT NULL,
+      detail_json TEXT,
+      created_at TEXT NOT NULL,
+      created_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_position_events_position ON position_events(position_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_position_events_account ON position_events(account_id, created_at);    CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,
       account_id TEXT NOT NULL,
       symbol TEXT NOT NULL,
@@ -342,6 +369,66 @@ function initSchema(db: DatabaseSync) {
 
   // Phase 6R: role column on api_keys for role-based API key auth
   try { db.exec("ALTER TABLE api_keys ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer'"); } catch {}
+}
+
+
+export function migratePositionV2(db: DatabaseSync): void {
+  const cols = db.prepare('PRAGMA table_info(positions)').all() as Array<{ name: string }>;
+  if (cols.length === 0) return;
+  if (cols.some((c) => c.name === 'state')) return;
+
+  // eslint-disable-next-line no-console
+  console.log('[db] position v2 migration: starting...');
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      CREATE TABLE positions_v2_new (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL DEFAULT 'long',
+        qty REAL NOT NULL,
+        qty_initial REAL NOT NULL,
+        avg_price REAL NOT NULL,
+        stop_loss REAL,
+        take_profit REAL,
+        state TEXT NOT NULL DEFAULT 'OPEN',
+        broker_position_id TEXT,
+        source TEXT NOT NULL DEFAULT 'paper',
+        strategy_id TEXT,
+        opened_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        closed_at TEXT,
+        close_reason TEXT
+      );
+      INSERT INTO positions_v2_new (id, account_id, symbol, side, qty, qty_initial, avg_price, state, source, opened_at, updated_at)
+      SELECT
+        'pos-' || account_id || '-' || symbol,
+        account_id,
+        symbol,
+        CASE WHEN qty >= 0 THEN 'long' ELSE 'short' END,
+        ABS(qty),
+        ABS(qty),
+        avg_price,
+        'OPEN',
+        'paper',
+        opened_at,
+        updated_at
+      FROM positions;
+      DROP TABLE positions;
+      ALTER TABLE positions_v2_new RENAME TO positions;
+      CREATE INDEX IF NOT EXISTS idx_positions_account_symbol_state ON positions(account_id, symbol, state);
+      CREATE INDEX IF NOT EXISTS idx_positions_source_state ON positions(source, state);
+    `);
+    db.exec('COMMIT');
+    // eslint-disable-next-line no-console
+    console.log('[db] position v2 migration: complete');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    // eslint-disable-next-line no-console
+    console.error('[db] position v2 migration: FAILED', e);
+    throw e;
+  }
 }
 
 export function getSetting(key: string): string | null {

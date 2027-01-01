@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
     const db = getDb();
     ensureAuxTables(db);
     const deployments = listDeployments();
-    const positions = db.prepare('SELECT * FROM positions WHERE account_id = ?').all('paper-1');
+    const positions = db.prepare("SELECT * FROM positions WHERE account_id = ? AND state IN ('OPEN','PARTIALLY_CLOSED')").all('paper-1');
     const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get('paper-1') as any;
     const activity = db.prepare('SELECT * FROM autonomous_activity ORDER BY at DESC LIMIT 40').all();
     const runs = db.prepare('SELECT id, symbol, tf, decision, confidence, summary, created_at FROM analysis_runs ORDER BY created_at DESC LIMIT 20').all();

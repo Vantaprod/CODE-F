@@ -5,7 +5,7 @@ export function resetDb(): void {
   const tables = [
     'accounts', 'positions', 'orders', 'executions', 'closed_trades',
     'equity_snapshots', 'audit_log', 'risk_limits', 'risk_limit_history',
-    'strategy_signals', 'deployed_strategies',
+    'strategy_signals', 'deployed_strategies', 'position_events',
   ];
   for (const t of tables) {
     try { db.exec('DELETE FROM ' + t); } catch {}

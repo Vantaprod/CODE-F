@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   try {
     const db = getDb();
     const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get('paper-1') as any;
-    const positions = db.prepare('SELECT * FROM positions WHERE account_id = ?').all('paper-1') as any[];
+    const positions = db.prepare("SELECT * FROM positions WHERE account_id = ? AND state IN ('OPEN','PARTIALLY_CLOSED')").all('paper-1') as any[];
 
     let deployments: any[] = [];
     try { deployments = listDeployments() as any[]; } catch { deployments = []; }

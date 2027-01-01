@@ -139,7 +139,7 @@ export async function submitOrder(params: {
     ? { last: qRes.data.last, bid: qRes.data.bid ?? qRes.data.last, ask: qRes.data.ask ?? qRes.data.last }
     : null;
 
-  const positions = db.prepare('SELECT * FROM positions WHERE account_id = ?').all(account.id) as unknown as PositionRow[];
+  const positions = db.prepare("SELECT * FROM positions WHERE account_id = ? AND state IN ('OPEN','PARTIALLY_CLOSED')").all(account.id) as unknown as PositionRow[];
   const limits = db.prepare('SELECT * FROM risk_limits').all() as unknown as RiskLimitRow[];
 
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
