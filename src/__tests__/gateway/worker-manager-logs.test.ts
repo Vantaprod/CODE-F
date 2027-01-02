@@ -6,6 +6,8 @@ import { encryptSecret } from '@/server/vault';
 import { startWorker, getWorkerLogPath, readWorkerLog } from '@/server/brokers/worker-manager';
 import { resetDb, seedAccount } from '../helpers/db';
 
+process.env.CODEF_DISABLE_AUTO_RESTART = 'true';
+
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 
 import { spawn } from 'node:child_process';

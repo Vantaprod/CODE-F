@@ -17,6 +17,8 @@ type Connection = {
   worker_status: string;
   worker_pid?: number | null;
   worker_started_at?: string | null;
+  worker_port?: number | null;
+  terminal_path?: string | null;
   last_heartbeat_at: string | null;
   last_connected_at: string | null;
   last_error: string | null;
@@ -37,6 +39,7 @@ export default function BrokersPage() {
   const [brokerPassword, setBrokerPassword] = useState('');
   const [accountMode, setAccountMode] = useState<'demo' | 'live'>('demo');
   const [workerEndpoint, setWorkerEndpoint] = useState('http://127.0.0.1:3105');
+  const [terminalPath, setTerminalPath] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [newSecret, setNewSecret] = useState<string | null>(null);
@@ -94,6 +97,7 @@ export default function BrokersPage() {
           broker_password: brokerPassword,
           account_mode: accountMode,
           worker_endpoint: workerEndpoint,
+          terminal_path: terminalPath,
         }),
       });
       const b = await r.json();
@@ -258,6 +262,9 @@ export default function BrokersPage() {
             <label className="block text-2xs text-t2">Worker endpoint
               <input value={workerEndpoint} onChange={(e) => setWorkerEndpoint(e.target.value)} className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
             </label>
+            <label className="block text-2xs text-t2 sm:col-span-2">MT5 terminal path (optional — blank uses default install)
+              <input value={terminalPath} onChange={(e) => setTerminalPath(e.target.value)} placeholder="C:\Program Files\MetaTrader 5\terminal64.exe" className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
+            </label>
           </div>
           {connectError && <div className="mt-2 text-2xs text-neg">{connectError}</div>}
           <div className="mt-3 flex gap-2">
@@ -346,6 +353,7 @@ export default function BrokersPage() {
                 <th className="cf-label px-2 py-1 text-left">Login</th>
                 <th className="cf-label px-2 py-1 text-left">Mode</th>
                 <th className="cf-label px-2 py-1 text-left">Endpoint</th>
+                <th className="cf-label px-2 py-1 text-left">Port</th>
                 <th className="cf-label px-2 py-1 text-left">Status</th>
                 <th className="cf-label px-2 py-1 text-left">PID</th>
                 <th className="cf-label px-2 py-1 text-left">Last heartbeat</th>
@@ -360,6 +368,7 @@ export default function BrokersPage() {
                     <td className="px-2 py-1 cf-num text-t1">{c.broker_login}</td>
                     <td className="px-2 py-1 text-t2">{c.account_mode}</td>
                     <td className="px-2 py-1 cf-num text-2xs text-t2">{c.worker_endpoint}</td>
+                    <td className="px-2 py-1 cf-num text-t2">{c.worker_port ?? '-'}</td>
                     <td className="px-2 py-1"><Badge tone={c.worker_status === 'connected' ? 'pos' : c.worker_status === 'degraded' ? 'warn' : 'muted'}>{c.worker_status.toUpperCase()}</Badge></td>
                     <td className="px-2 py-1 cf-num text-t2">{c.worker_pid ?? '-'}</td>
                     <td className="px-2 py-1 cf-num text-2xs text-t2">{c.last_heartbeat_at ?? '-'}</td>

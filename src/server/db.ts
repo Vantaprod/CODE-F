@@ -552,6 +552,9 @@ export function migrateBrokerWorkers(db: DatabaseSync): void {
       if (!cols.some((c) => c.name === 'worker_port')) {
         db.exec('ALTER TABLE account_connections ADD COLUMN worker_port INTEGER');
       }
+      if (!cols.some((c) => c.name === 'terminal_path')) {
+        db.exec('ALTER TABLE account_connections ADD COLUMN terminal_path TEXT');
+      }
       if (!cols.some((c) => c.name === 'worker_started_at')) {
         db.exec('ALTER TABLE account_connections ADD COLUMN worker_started_at TEXT');
       }

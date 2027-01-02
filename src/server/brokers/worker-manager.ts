@@ -55,6 +55,9 @@ export function readWorkerLog(accountId: string, tailLines = 200): string {
   return lines.slice(-tailLines).join('\n');
 }
 
+const restartState = new Map<string, { attempts: number; lastAt: number }>();
+const MAX_RESTART_ATTEMPTS = 3;
+const RESTART_BACKOFF_MS = [2000, 5000, 15000];
 function allocatePortForNewWorker(excludeAccountId: string): number {
   const db = getDb();
   const rows = db.prepare(
@@ -72,6 +75,7 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
   const db = getDb();
   const row = getRow(accountId);
   if (!row) return { ok: false, error: 'No broker connection configured for account ' + accountId };
+  if (actor !== 'auto-restart') restartState.delete(accountId);
 
   const existingPid = row.worker_pid ? Number(row.worker_pid) : null;
   if (existingPid && isPidAlive(existingPid)) {
@@ -106,6 +110,18 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
   const python = process.env.CODEF_WORKER_PYTHON || 'python';
   const args = [scriptPath, '--port', String(finalPort), '--secret', secret];
 
+  // Phase 3b: MT5 credentials go via env (not argv) so each worker can log
+  // into its own account via mt5.initialize(path, login, password, server).
+  let brokerPassword = '';
+  try { brokerPassword = decryptSecret(row.encrypted_password_ref); } catch {}
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    MT5_LOGIN: String(row.broker_login ?? ''),
+    MT5_PASSWORD: brokerPassword,
+    MT5_SERVER: String(row.broker_server ?? ''),
+    MT5_TERMINAL_PATH: String(row.terminal_path ?? ''),
+  };
+
   const logPath = getWorkerLogPath(accountId);
   let logFd: number;
   try { logFd = fs.openSync(logPath, 'w'); }
@@ -115,7 +131,7 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
   try {
     child = spawn(python, args, {
       cwd: process.cwd(),
-      env: process.env,
+      env: childEnv,
       stdio: ['ignore', logFd, logFd],
       detached: process.platform !== 'win32',
       windowsHide: true,
@@ -151,6 +167,29 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
         db2.prepare(
           "UPDATE account_connections SET worker_status = 'disconnected', worker_pid = NULL, last_error = COALESCE(?, last_error), updated_at = ? WHERE account_id = ?"
         ).run(err, now, accountId);
+
+        // Phase 3b: auto-restart on crash (nonzero exit) with backoff, unless
+        // stopped manually (stopWorker clears restartState before killing).
+        if (code !== 0 && process.env.CODEF_DISABLE_AUTO_RESTART !== 'true') {
+          const st = restartState.get(accountId) ?? { attempts: 0, lastAt: 0 };
+          if (Date.now() - st.lastAt > 60_000) st.attempts = 0;
+          if (st.attempts < MAX_RESTART_ATTEMPTS) {
+            const delay = RESTART_BACKOFF_MS[st.attempts] ?? 15000;
+            st.attempts++;
+            st.lastAt = Date.now();
+            restartState.set(accountId, st);
+            console.log('[worker-manager] auto-restart scheduled for ' + accountId + ' in ' + delay + 'ms (attempt ' + st.attempts + '/' + MAX_RESTART_ATTEMPTS + ')');
+            setTimeout(() => {
+              try {
+                const r = startWorker(accountId, 'auto-restart');
+                if (!r.ok) console.error('[worker-manager] auto-restart failed: ' + r.error);
+              } catch (e) { console.error('[worker-manager] auto-restart error:', e); }
+            }, delay).unref?.();
+          } else {
+            console.error('[worker-manager] auto-restart exhausted for ' + accountId + '; manual start required');
+            restartState.delete(accountId);
+          }
+        }
       }
     } catch {}
   });
@@ -181,6 +220,7 @@ export function stopWorker(accountId: string, actor: string): { ok: boolean; err
   const row = getRow(accountId);
   if (!row) return { ok: false, error: 'No broker connection configured for account ' + accountId };
 
+  restartState.delete(accountId);
   const pid = row.worker_pid ? Number(row.worker_pid) : null;
   if (pid) killPid(pid);
   const now = new Date().toISOString();

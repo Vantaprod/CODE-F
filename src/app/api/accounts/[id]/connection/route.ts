@@ -22,7 +22,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!auth.ok) return auth.error;
   try {
     const body = await req.json();
-    const { broker_login, broker_server, broker_password, account_mode, worker_endpoint, worker_secret } = body;
+    const { broker_login, broker_server, broker_password, account_mode, worker_endpoint, worker_secret, terminal_path } = body;
     if (!broker_login || !broker_server || !broker_password || !account_mode || !worker_endpoint) {
       return NextResponse.json({ ok: false, error: 'broker_login, broker_server, broker_password, account_mode, worker_endpoint required' }, { status: 400 });
     }
@@ -53,19 +53,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     const encPw = encryptSecret(String(broker_password));
     const encWs = encryptSecret(wsPlain);
+    const tp = (terminal_path && String(terminal_path).trim().length > 0) ? String(terminal_path).trim() : null;
 
     db.prepare(`
       INSERT OR REPLACE INTO account_connections
-      (account_id, broker_id, broker_login, broker_server, encrypted_password_ref, account_mode, hedging_mode, worker_endpoint, worker_secret_ref, symbol_mapping_profile, worker_status, last_heartbeat_at, last_connected_at, last_error, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unconfigured', NULL, NULL, NULL, ?, ?)
-    `).run(accountId, 'mt5', broker_login, broker_server, encPw, account_mode, null, worker_endpoint, encWs, null, now, now);
+      (account_id, broker_id, broker_login, broker_server, encrypted_password_ref, account_mode, hedging_mode, worker_endpoint, worker_secret_ref, symbol_mapping_profile, terminal_path, worker_status, last_heartbeat_at, last_connected_at, last_error, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unconfigured', NULL, NULL, NULL, ?, ?)
+    `).run(accountId, 'mt5', broker_login, broker_server, encPw, account_mode, null, worker_endpoint, encWs, null, tp, now, now);
 
     logAudit({
       category: 'BROKER',
       actor: auth.actor,
       action: 'BROKER_CONNECTION_SAVED',
       target: accountId,
-      detail: { broker_id: 'mt5', broker_server, account_mode, worker_endpoint },
+      detail: { broker_id: 'mt5', broker_server, account_mode, worker_endpoint, terminal_path: tp },
       outcome: 'OK',
     });
 

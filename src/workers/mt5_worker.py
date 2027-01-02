@@ -13,6 +13,7 @@ Endpoints (all require x-worker-secret header):
 """
 import argparse
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -32,7 +33,24 @@ def ensure_init() -> bool:
     global MT5_INITIALIZED
     if MT5_INITIALIZED:
         return True
-    if not mt5.initialize():
+    kwargs = {}
+    terminal_path = os.environ.get('MT5_TERMINAL_PATH', '').strip()
+    login = os.environ.get('MT5_LOGIN', '').strip()
+    password = os.environ.get('MT5_PASSWORD', '')
+    server = os.environ.get('MT5_SERVER', '').strip()
+    if terminal_path:
+        kwargs['path'] = terminal_path
+    if login:
+        try:
+            kwargs['login'] = int(login)
+        except ValueError:
+            pass
+        if password:
+            kwargs['password'] = password
+        if server:
+            kwargs['server'] = server
+    ok = mt5.initialize(**kwargs) if kwargs else mt5.initialize()
+    if not ok:
         return False
     MT5_INITIALIZED = True
     return True
