@@ -122,6 +122,15 @@ class Handler(BaseHTTPRequestHandler):
                 'asOf': datetime.fromtimestamp(tick.time, tz=timezone.utc).isoformat(),
             }})
 
+        if path == '/symbols':
+            if not ensure_init():
+                return self._send(503, {'ok': False, 'error': 'mt5 not initialized: ' + str(mt5.last_error())})
+            q = (qs.get('q') or [''])[0].upper()
+            syms = mt5.symbols_get()
+            if syms is None:
+                return self._send(503, {'ok': False, 'error': 'symbols_get failed: ' + str(mt5.last_error())})
+            names = [s.name for s in syms if (not q or q in s.name.upper())]
+            return self._send(200, {'ok': True, 'data': {'count': len(names), 'symbols': names[:500]}})
         if path == '/positions':
             if not ensure_init():
                 return self._send(503, {'ok': False, 'error': 'mt5 not initialized'})

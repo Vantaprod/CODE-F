@@ -101,6 +101,12 @@ export class MT5Connector implements BrokerConnector {
     }));
   }
 
+  async listSymbols(accountId: string, query?: string): Promise<{ count: number; symbols: string[] } | null> {
+    const q = query ? '?q=' + encodeURIComponent(query) : '';
+    const r = await this.call('/symbols' + q);
+    if (!r.ok || !r.data) return null;
+    return { count: Number(r.data.count ?? 0), symbols: Array.isArray(r.data.symbols) ? r.data.symbols : [] };
+  }
   async getPendingOrders(accountId: string): Promise<any[]> {
     const r = await this.call('/orders');
     return r.ok && Array.isArray(r.data) ? r.data : [];

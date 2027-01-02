@@ -21,6 +21,7 @@ type Connection = {
   last_connected_at: string | null;
   last_error: string | null;
 };
+type SymbolMapping = { id: string; account_id: string; canonical_symbol: string; broker_symbol: string; created_at: string; updated_at: string };
 
 type ApiResponse = { ok: boolean; data?: { brokers: Broker[]; accounts: Account[]; connections: Connection[] }; error?: string };
 
@@ -41,6 +42,19 @@ export default function BrokersPage() {
   const [newSecret, setNewSecret] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [mappingAccountId, setMappingAccountId] = useState('');
+  const [mappings, setMappings] = useState<SymbolMapping[]>([]);
+  const [mapCanonical, setMapCanonical] = useState('');
+  const [mapBroker, setMapBroker] = useState('');
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [quoteSymbol, setQuoteSymbol] = useState('EURUSD');
+  const [quoteResult, setQuoteResult] = useState<string | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [logView, setLogView] = useState<{ accountId: string; log: string; lastError: string | null; status: string } | null>(null);
+  const [logBusyId, setLogBusyId] = useState<string | null>(null);
+
   const load = async () => {
     try {
       const r = await fetch('/api/brokers', { cache: 'no-store' });
@@ -51,11 +65,13 @@ export default function BrokersPage() {
     finally { setLoading(false); }
   };
 
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => { void load(); }, 15000);
-    return () => clearInterval(t);
-  }, []);
+  const loadMappings = async (accountId: string) => {
+    try {
+      const r = await fetch(`/api/accounts/${encodeURIComponent(accountId)}/symbol-mappings`, { cache: 'no-store' });
+      const b = await r.json();
+      if (b.ok && Array.isArray(b.data)) setMappings(b.data as SymbolMapping[]);
+    } catch {}
+  };
 
   const openConnect = () => {
     const ts = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
@@ -96,6 +112,93 @@ export default function BrokersPage() {
       await load();
     } finally { setBusyId(null); }
   };
+
+  const addMapping = async () => {
+    setMapError(null);
+    if (!mappingAccountId) { setMapError('select a broker account'); return; }
+    if (!mapCanonical.trim() || !mapBroker.trim()) { setMapError('canonical and broker symbols are required'); return; }
+    try {
+      const r = await fetch(`/api/accounts/${encodeURIComponent(mappingAccountId)}/symbol-mappings`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ canonical_symbol: mapCanonical.trim().toUpperCase(), broker_symbol: mapBroker.trim() }),
+      });
+      const b = await r.json();
+      if (!b.ok) { setMapError(b.error || 'failed to save mapping'); return; }
+      if (Array.isArray(b.data)) setMappings(b.data as SymbolMapping[]);
+      setMapCanonical(''); setMapBroker(''); setSuggestions([]);
+    } catch (e) { setMapError(String(e)); }
+  };
+
+  const deleteMapping = async (canonical: string) => {
+    if (!mappingAccountId) return;
+    try {
+      await fetch(`/api/accounts/${encodeURIComponent(mappingAccountId)}/symbol-mappings?canonical=${encodeURIComponent(canonical)}`, { method: 'DELETE' });
+      await loadMappings(mappingAccountId);
+    } catch {}
+  };
+
+  const suggestSymbols = async (q: string) => {
+    setMapBroker(q);
+    setSuggestError(null);
+    if (!mappingAccountId || q.trim().length < 2) { setSuggestions([]); return; }
+    try {
+      const r = await fetch(`/api/accounts/${encodeURIComponent(mappingAccountId)}/connection/symbols?q=${encodeURIComponent(q.trim())}`, { cache: 'no-store' });
+      const b = await r.json();
+      if (b.ok && b.data && Array.isArray(b.data.symbols)) {
+        setSuggestions(b.data.symbols as string[]);
+      } else {
+        setSuggestions([]);
+        setSuggestError((b.error || 'unavailable') + (b.detail ? ' — ' + b.detail : ''));
+      }
+    } catch (e) { setSuggestions([]); setSuggestError(String(e)); }
+  };
+
+  const testQuote = async () => {
+    setQuoteResult(null); setQuoteError(null);
+    if (!mappingAccountId || !quoteSymbol.trim()) { setQuoteError('select account and symbol'); return; }
+    try {
+      const r = await fetch(`/api/accounts/${encodeURIComponent(mappingAccountId)}/quote?symbol=${encodeURIComponent(quoteSymbol.trim().toUpperCase())}`, { cache: 'no-store' });
+      const b = await r.json();
+      if (b.ok && b.data) {
+        setQuoteResult(`${b.data.symbol} -> ${b.data.broker_symbol} | bid ${b.data.bid} / ask ${b.data.ask} / last ${b.data.last}`);
+      } else {
+        setQuoteError((b.error || 'quote failed') + (b.detail ? ' — ' + b.detail : ''));
+      }
+    } catch (e) { setQuoteError(String(e)); }
+  };
+
+  const openLog = async (accountId: string) => {
+    setLogBusyId(accountId);
+    try {
+      const r = await fetch(`/api/accounts/${encodeURIComponent(accountId)}/connection/worker/log?lines=100`, { cache: 'no-store' });
+      const b = await r.json();
+      if (b.ok && b.data) {
+        setLogView({ accountId, log: String(b.data.log ?? ''), lastError: b.data.last_error ?? null, status: String(b.data.worker_status ?? 'unknown') });
+      } else {
+        setLogView({ accountId, log: '', lastError: b.error ?? 'log fetch failed', status: 'unknown' });
+      }
+    } catch (e) {
+      setLogView({ accountId, log: '', lastError: String(e), status: 'unknown' });
+    } finally { setLogBusyId(null); }
+  };
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => { void load(); }, 15000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (!mappingAccountId && data && data.connections.length > 0) {
+      setMappingAccountId(data.connections[0].account_id);
+    }
+  }, [data, mappingAccountId]);
+
+  useEffect(() => {
+    if (mappingAccountId) void loadMappings(mappingAccountId);
+    else setMappings([]);
+  }, [mappingAccountId]);
 
   const connByAccount = new Map<string, Connection>();
   (data?.connections ?? []).forEach((c) => connByAccount.set(c.account_id, c));
@@ -246,6 +349,7 @@ export default function BrokersPage() {
                 <th className="cf-label px-2 py-1 text-left">Status</th>
                 <th className="cf-label px-2 py-1 text-left">PID</th>
                 <th className="cf-label px-2 py-1 text-left">Last heartbeat</th>
+                <th className="cf-label px-2 py-1 text-left">Last error</th>
                 <th className="cf-label px-2 py-1 text-left">Actions</th>
               </tr></thead>
               <tbody>
@@ -259,10 +363,14 @@ export default function BrokersPage() {
                     <td className="px-2 py-1"><Badge tone={c.worker_status === 'connected' ? 'pos' : c.worker_status === 'degraded' ? 'warn' : 'muted'}>{c.worker_status.toUpperCase()}</Badge></td>
                     <td className="px-2 py-1 cf-num text-t2">{c.worker_pid ?? '-'}</td>
                     <td className="px-2 py-1 cf-num text-2xs text-t2">{c.last_heartbeat_at ?? '-'}</td>
+                    <td className="px-2 py-1 text-2xs text-neg" style={{ maxWidth: 260 }} title={c.last_error ?? ''}>
+                      {c.last_error ? (c.last_error.length > 60 ? c.last_error.slice(0, 60) + '…' : c.last_error) : '-'}
+                    </td>
                     <td className="px-2 py-1">
                       <div className="flex items-center gap-1">
                         <button type="button" disabled={busyId === c.account_id} onClick={() => { void workerAction(c.account_id, 'start'); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Start</button>
                         <button type="button" disabled={busyId === c.account_id} onClick={() => { void workerAction(c.account_id, 'stop'); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Stop</button>
+                        <button type="button" disabled={logBusyId === c.account_id} onClick={() => { void openLog(c.account_id); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Log</button>
                       </div>
                     </td>
                   </tr>
@@ -272,6 +380,95 @@ export default function BrokersPage() {
           </div>
         )}
       </Panel>
+
+      <Panel title="Symbol mappings" subtitle={mappingAccountId ? ('account ' + mappingAccountId) : 'no broker connection'} density="tight">
+        {data.connections.length === 0 ? (
+          <div className="text-xs text-t2">Connect an MT5 account first to manage symbol mappings.</div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-2xs text-t2">Account
+                <select value={mappingAccountId} onChange={(e) => setMappingAccountId(e.target.value)} className="ml-2 border border-line bg-bg1 px-2 py-1 text-xs text-t0">
+                  {data.connections.map((c) => (<option key={c.account_id} value={c.account_id}>{c.account_id}</option>))}
+                </select>
+              </label>
+            </div>
+
+            {mappings.length === 0 ? (
+              <div className="text-xs text-t2">No mappings yet. Add canonical -&gt; broker mappings below (e.g. EURUSD -&gt; EURUSDm).</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-xs">
+                  <thead><tr className="border-b border-line">
+                    <th className="cf-label px-2 py-1 text-left">Canonical</th>
+                    <th className="cf-label px-2 py-1 text-left">Broker symbol</th>
+                    <th className="cf-label px-2 py-1 text-left">Updated</th>
+                    <th className="cf-label px-2 py-1 text-left"></th>
+                  </tr></thead>
+                  <tbody>
+                    {mappings.map((m) => (
+                      <tr key={m.id} className="border-b border-line/60">
+                        <td className="px-2 py-1 cf-num text-t0">{m.canonical_symbol}</td>
+                        <td className="px-2 py-1 cf-num text-t1">{m.broker_symbol}</td>
+                        <td className="px-2 py-1 cf-num text-2xs text-t2">{m.updated_at}</td>
+                        <td className="px-2 py-1">
+                          <button type="button" onClick={() => { void deleteMapping(m.canonical_symbol); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-neg hover:border-neg">Delete</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="grid gap-2 sm:grid-cols-4 sm:items-end">
+              <label className="block text-2xs text-t2">Canonical symbol
+                <input value={mapCanonical} onChange={(e) => setMapCanonical(e.target.value)} placeholder="EURUSD" className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
+              </label>
+              <label className="block text-2xs text-t2">Broker symbol
+                <input value={mapBroker} onChange={(e) => { void suggestSymbols(e.target.value); }} list="broker-symbol-suggest" placeholder="EURUSDm" className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
+                <datalist id="broker-symbol-suggest">
+                  {suggestions.map((s) => (<option key={s} value={s} />))}
+                </datalist>
+              </label>
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => { void addMapping(); }} className="cf-focus border border-accent bg-accent/10 px-3 py-1 text-2xs font-semibold uppercase text-accent hover:bg-accent/20">Add mapping</button>
+                <button type="button" onClick={() => { void suggestSymbols(mapBroker); }} className="cf-focus border border-line bg-bg1 px-2 py-1 text-2xs uppercase text-t1 hover:text-t0">Suggest from worker</button>
+              </div>
+            </div>
+
+            {suggestError && <div className="text-2xs text-warn">Worker symbol list unavailable: {suggestError}</div>}
+            {suggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {suggestions.slice(0, 30).map((s) => (
+                  <button key={s} type="button" onClick={() => { setMapBroker(s); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs text-t1 hover:text-t0">{s}</button>
+                ))}
+              </div>
+            )}
+            {mapError && <div className="text-2xs text-neg">{mapError}</div>}
+
+            <div className="border-t border-line pt-2">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="block text-2xs text-t2">Test quote (canonical symbol)
+                  <input value={quoteSymbol} onChange={(e) => setQuoteSymbol(e.target.value)} className="mt-1 w-40 border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
+                </label>
+                <button type="button" onClick={() => { void testQuote(); }} className="cf-focus border border-line bg-bg1 px-3 py-1 text-2xs font-semibold uppercase text-t1 hover:text-t0">Test quote</button>
+                {quoteResult && <span className="cf-num text-2xs text-pos">{quoteResult}</span>}
+                {quoteError && <span className="text-2xs text-neg">{quoteError}</span>}
+              </div>
+            </div>
+          </div>
+        )}
+      </Panel>
+
+      {logView && (
+        <Panel title={'Worker log — ' + logView.accountId} subtitle={'status: ' + logView.status + (logView.lastError ? ' | last_error: ' + logView.lastError : '')} density="tight">
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-line bg-bg1 p-2 text-2xs text-t2">{logView.log || '(empty log)'}</pre>
+          <div className="mt-2">
+            <button type="button" onClick={() => setLogView(null)} className="cf-focus border border-line bg-bg1 px-2 py-1 text-2xs uppercase text-t1 hover:text-t0">Close</button>
+          </div>
+        </Panel>
+      )}
     </div>
   );
 }
