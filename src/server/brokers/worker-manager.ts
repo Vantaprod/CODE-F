@@ -4,6 +4,7 @@ import path from 'node:path';
 import { getDb } from '../db';
 import { decryptSecret } from '../vault';
 import { logAudit } from '../audit';
+import { startHeartbeatScheduler } from './heartbeat-scheduler';
 
 export type WorkerStartResult =
   | { ok: true; pid: number; endpoint: string; alreadyRunning?: boolean; logPath: string }
@@ -54,6 +55,19 @@ export function readWorkerLog(accountId: string, tailLines = 200): string {
   return lines.slice(-tailLines).join('\n');
 }
 
+function allocatePortForNewWorker(excludeAccountId: string): number {
+  const db = getDb();
+  const rows = db.prepare(
+    "SELECT worker_port, worker_pid FROM account_connections WHERE worker_port IS NOT NULL AND worker_pid IS NOT NULL AND account_id != ?"
+  ).all(excludeAccountId) as Array<{ worker_port: number; worker_pid: number }>;
+  const used = new Set<number>();
+  for (const r of rows) {
+    if (isPidAlive(Number(r.worker_pid))) used.add(Number(r.worker_port));
+  }
+  let p = 3105;
+  while (used.has(p) && p < 3200) p++;
+  return p;
+}
 export function startWorker(accountId: string, actor: string): WorkerStartResult {
   const db = getDb();
   const row = getRow(accountId);
@@ -70,6 +84,18 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
     return { ok: false, error: 'Worker spawn only supported for localhost endpoints (got ' + parsed.host + ')' };
   }
 
+  // Auto port allocation: if the requested port is claimed by another
+  // connection with a live worker_pid, allocate the next free port from 3105.
+  let finalPort = parsed.port;
+  const conflict = db.prepare(
+    "SELECT account_id, worker_pid FROM account_connections WHERE worker_port = ? AND account_id != ? AND worker_pid IS NOT NULL"
+  ).get(finalPort, accountId) as any;
+  if (conflict && isPidAlive(Number(conflict.worker_pid))) {
+    const nextPort = allocatePortForNewWorker(accountId);
+    console.log('[worker-manager] port ' + finalPort + ' claimed by ' + conflict.account_id + ' (pid ' + conflict.worker_pid + '); allocating ' + nextPort + ' for ' + accountId);
+    finalPort = nextPort;
+  }
+
   let secret: string;
   try { secret = decryptSecret(row.worker_secret_ref); }
   catch (e: any) { return { ok: false, error: 'Failed to decrypt worker secret: ' + String(e?.message ?? e) }; }
@@ -78,7 +104,7 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
   if (!fs.existsSync(scriptPath)) return { ok: false, error: 'Worker script not found: ' + scriptPath };
 
   const python = process.env.CODEF_WORKER_PYTHON || 'python';
-  const args = [scriptPath, '--port', String(parsed.port), '--secret', secret];
+  const args = [scriptPath, '--port', String(finalPort), '--secret', secret];
 
   const logPath = getWorkerLogPath(accountId);
   let logFd: number;
@@ -130,9 +156,10 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
   });
 
   const now = new Date().toISOString();
+  const endpointFinal = 'http://127.0.0.1:' + finalPort;
   db.prepare(
-    "UPDATE account_connections SET worker_pid = ?, worker_started_at = ?, worker_status = 'starting', last_error = NULL, updated_at = ? WHERE account_id = ?"
-  ).run(pid, now, now, accountId);
+    "UPDATE account_connections SET worker_pid = ?, worker_started_at = ?, worker_status = 'starting', worker_port = ?, worker_endpoint = ?, last_error = NULL, updated_at = ? WHERE account_id = ?"
+  ).run(pid, now, finalPort, endpointFinal, now, accountId);
 
   try {
     logAudit({
@@ -145,7 +172,8 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
     });
   } catch {}
 
-  return { ok: true, pid, endpoint: row.worker_endpoint, logPath };
+  try { startHeartbeatScheduler(); } catch {}
+  return { ok: true, pid, endpoint: endpointFinal, logPath };
 }
 
 export function stopWorker(accountId: string, actor: string): { ok: boolean; error?: string; pid?: number } {
