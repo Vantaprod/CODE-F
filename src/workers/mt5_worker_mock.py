@@ -52,7 +52,24 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {'ok': False, 'error': 'unknown ' + path})
     def do_POST(self):
         if not self._check(): return
-        self._send(501, {'ok': False, 'error': 'mock: POST not implemented'})
+        u = urlparse(self.path)
+        if u.path == '/order_send':
+            try:
+                length = int(self.headers.get('content-length', '0') or '0')
+                raw = self.rfile.read(length) if length > 0 else b'{}'
+                body = json.loads(raw.decode('utf-8'))
+            except Exception as e:
+                return self._send(400, {'ok': False, 'error': 'invalid body: ' + str(e)})
+            self._send(200, {'ok': True, 'data': {
+                'ticket': 777888,
+                'deal': 777888,
+                'price': body.get('price', 1.0802),
+                'volume': body.get('qty', 0.1),
+                'retcode': 10009,
+                'comment': 'mock fill',
+            }})
+            return
+        self._send(501, {'ok': False, 'error': 'mock: POST not implemented for ' + u.path})
 
 def main():
     global WORKER_SECRET

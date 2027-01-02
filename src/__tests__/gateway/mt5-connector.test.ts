@@ -85,16 +85,6 @@ describe('MT5Connector (Phase 2 read-only)', () => {
     expect(pos[0].side).toBe('long');
   });
 
-  it('placeOrder returns "not enabled" and does NOT hit worker', async () => {
-    setupConnection('mt5-demo-1');
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const c = new MT5Connector('mt5-demo-1');
-    const r = await c.placeOrder('mt5-demo-1', { clientOrderId: 'x', symbol: 'EURUSD', side: 'BUY', type: 'MARKET', qty: 0.1 }, null as any);
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain('not enabled');
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
 
   it('getHealth returns connected when worker /health says connected', async () => {
     setupConnection('mt5-demo-1');

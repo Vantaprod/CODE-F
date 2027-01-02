@@ -133,12 +133,64 @@ export class MT5Connector implements BrokerConnector {
     return r.ok && Array.isArray(r.data) ? r.data : [];
   }
 
+  private async callPost(path: string, body: any, timeoutMs = 8000): Promise<any> {
+    const conn = this.getConnection();
+    if (!conn) return { ok: false, error: 'no MT5 connection configured for ' + this.accountId };
+    const controller = new AbortController();
+    const to = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const r = await fetch(conn.worker_endpoint + path, {
+        method: 'POST',
+        headers: { 'x-worker-secret': conn.worker_secret, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: 'invalid json' }));
+      return j;
+    } catch (e: any) {
+      return { ok: false, error: 'worker fetch failed: ' + String(e?.message ?? e) };
+    } finally {
+      clearTimeout(to);
+    }
+  }
+
   async validateOrder(accountId: string, input: PlaceOrderInput): Promise<{ ok: boolean; reason?: string }> {
-    return { ok: false, reason: 'MT5 execution not enabled until Phase 4' };
+    if (!input.symbol || !input.side || !input.qty || input.qty <= 0) {
+      return { ok: false, reason: 'symbol, side, qty>0 required' };
+    }
+    const inputType = (input as any).type;
+    if (inputType && inputType !== 'MARKET') {
+      return { ok: false, reason: 'LIMIT/STOP broker execution not implemented in Phase 4a (MARKET only)' };
+    }
+    const h = await this.getHealth(accountId);
+    if (h.status !== 'connected') {
+      return { ok: false, reason: 'worker ' + h.status + (h.detail ? ': ' + h.detail : '') };
+    }
+    return { ok: true };
   }
 
   async placeOrder(accountId: string, input: PlaceOrderInput, ctx: any): Promise<PlaceOrderResult> {
-    return { ok: false, error: 'MT5 execution not enabled until Phase 4' };
+    const v = await this.validateOrder(accountId, input);
+    if (!v.ok) return { ok: false, error: v.reason ?? 'validation failed' };
+    const brokerSymbol = this.resolveBrokerSymbol(input.symbol);
+    const payload: any = {
+      symbol: brokerSymbol,
+      side: input.side,
+      qty: input.qty,
+      clientOrderId: input.clientOrderId,
+    };
+    if ((input as any).stopLoss != null) payload.sl = (input as any).stopLoss;
+    if ((input as any).takeProfit != null) payload.tp = (input as any).takeProfit;
+    const r = await this.callPost('/order_send', payload);
+    if (!r.ok) return { ok: false, error: r.error ?? 'order_send failed' };
+    const d = r.data ?? {};
+    return {
+      ok: true,
+      orderId: d.ticket != null ? String(d.ticket) : undefined,
+      filledQty: d.volume != null ? Number(d.volume) : input.qty,
+      avgPrice: d.price != null ? Number(d.price) : undefined,
+      raw: d,
+    };
   }
 
   async modifyPosition(accountId: string, positionId: string, changes: { stopLoss?: number; takeProfit?: number }): Promise<{ ok: boolean; error?: string }> {

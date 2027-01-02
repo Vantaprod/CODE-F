@@ -299,12 +299,15 @@ export default function BrokersPage() {
             <label className="block text-2xs text-t2">Broker password
               <input type="password" value={brokerPassword} onChange={(e) => setBrokerPassword(e.target.value)} className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
             </label>
-            <label className="block text-2xs text-t2">Account mode
-              <select value={accountMode} onChange={(e) => setAccountMode(e.target.value === 'live' ? 'live' : 'demo')} className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0">
-                <option value="demo">demo</option>
-                <option value="live">live (requires CODEF_ALLOW_LIVE=true)</option>
-              </select>
-            </label>
+            <div className="block text-2xs text-t2">Account mode
+              <div className="mt-1 flex gap-1">
+                <button type="button" onClick={() => setAccountMode('demo')} className={'cf-focus border px-3 py-1 text-2xs font-semibold uppercase tracking-wider ' + (accountMode === 'demo' ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-bg1 text-t1 hover:text-t0')}>demo</button>
+                <button type="button" onClick={() => setAccountMode('live')} className={'cf-focus border px-3 py-1 text-2xs font-semibold uppercase tracking-wider ' + (accountMode === 'live' ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-bg1 text-t1 hover:text-t0')}>live</button>
+              </div>
+              {accountMode === 'live' && (
+                <div className="mt-1 text-2xs text-warn">requires CODEF_ALLOW_LIVE=true on server</div>
+              )}
+            </div>
             <label className="block text-2xs text-t2">Worker endpoint
               <input value={workerEndpoint} onChange={(e) => setWorkerEndpoint(e.target.value)} className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
             </label>
@@ -444,11 +447,12 @@ export default function BrokersPage() {
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="text-2xs text-t2">Account
-                <select value={mappingAccountId} onChange={(e) => setMappingAccountId(e.target.value)} className="ml-2 border border-line bg-bg1 px-2 py-1 text-xs text-t0">
-                  {data.connections.map((c) => (<option key={c.account_id} value={c.account_id}>{c.account_id}</option>))}
-                </select>
-              </label>
+              <span className="text-2xs text-t2">Account</span>
+              <div className="flex flex-wrap gap-1">
+                {data.connections.map((c) => (
+                  <button key={c.account_id} type="button" onClick={() => setMappingAccountId(c.account_id)} className={'cf-focus border px-2 py-1 text-2xs cf-num ' + (mappingAccountId === c.account_id ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-bg1 text-t1 hover:text-t0')}>{c.account_id}</button>
+                ))}
+              </div>
             </div>
 
             {mappings.length === 0 ? (
@@ -483,10 +487,8 @@ export default function BrokersPage() {
                 <input value={mapCanonical} onChange={(e) => setMapCanonical(e.target.value)} placeholder="EURUSD" className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
               </label>
               <label className="block text-2xs text-t2">Broker symbol
-                <input value={mapBroker} onChange={(e) => { void suggestSymbols(e.target.value); }} list="broker-symbol-suggest" placeholder="EURUSDm" className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
-                <datalist id="broker-symbol-suggest">
-                  {suggestions.map((s) => (<option key={s} value={s} />))}
-                </datalist>
+                <input value={mapBroker} onChange={(e) => { void suggestSymbols(e.target.value); }} placeholder="EURUSDm" className="mt-1 w-full border border-line bg-bg1 px-2 py-1 text-xs text-t0" />
+
               </label>
               <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => { void addMapping(); }} className="cf-focus border border-accent bg-accent/10 px-3 py-1 text-2xs font-semibold uppercase text-accent hover:bg-accent/20">Add mapping</button>

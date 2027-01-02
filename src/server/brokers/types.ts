@@ -11,6 +11,10 @@ export interface PlaceOrderInput {
 }
 
 export interface PlaceOrderResult {
+  orderId?: string;
+  filledQty?: number;
+  avgPrice?: number;
+  raw?: any;
   ok: boolean;
   error?: string;
   newOrderStatus?: 'FILLED' | 'OPEN' | 'REJECTED' | 'WAITING_FOR_ENTRY';
