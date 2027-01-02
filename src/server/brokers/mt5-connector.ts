@@ -89,16 +89,25 @@ export class MT5Connector implements BrokerConnector {
   async getPositions(accountId: string): Promise<ConnectorPosition[]> {
     const r = await this.call('/positions');
     if (!r.ok || !Array.isArray(r.data)) return [];
-    return r.data.map((p: any) => ({
-      id: 'mt5-' + p.ticket,
-      symbol: p.symbol,
-      side: p.side,
-      qty: p.qty,
-      avgPrice: p.avgPrice,
-      state: 'OPEN' as const,
-      source: 'mt5',
-      brokerPositionId: String(p.ticket),
-    }));
+    const out: ConnectorPosition[] = [];
+    for (const p of r.data as any[]) {
+      // Real mt5_worker.py /positions returns `ticket` (number). Accept
+      // `brokerPositionId` as a fallback for any callers that pass the
+      // normalized shape directly.
+      const ticket = p?.ticket ?? p?.brokerPositionId;
+      if (ticket == null || ticket === '') continue;
+      out.push({
+        id: 'mt5-' + String(ticket),
+        symbol: p.symbol,
+        side: p.side,
+        qty: p.qty,
+        avgPrice: p.avgPrice,
+        state: 'OPEN' as const,
+        source: 'mt5',
+        brokerPositionId: String(ticket),
+      });
+    }
+    return out;
   }
 
   async listSymbols(accountId: string, query?: string): Promise<{ count: number; symbols: string[] } | null> {

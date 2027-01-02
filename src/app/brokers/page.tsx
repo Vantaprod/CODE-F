@@ -57,6 +57,8 @@ export default function BrokersPage() {
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [logView, setLogView] = useState<{ accountId: string; log: string; lastError: string | null; status: string } | null>(null);
   const [logBusyId, setLogBusyId] = useState<string | null>(null);
+  const [syncView, setSyncView] = useState<{ accountId: string; ok: boolean; text: string } | null>(null);
+  const [syncBusyId, setSyncBusyId] = useState<string | null>(null);
 
   const load = async () => {
     try {
@@ -185,6 +187,26 @@ export default function BrokersPage() {
     } catch (e) {
       setLogView({ accountId, log: '', lastError: String(e), status: 'unknown' });
     } finally { setLogBusyId(null); }
+  };
+
+  const syncPositions = async (accountId: string) => {
+    setSyncBusyId(accountId);
+    try {
+      const r = await fetch(`/api/accounts/${encodeURIComponent(accountId)}/sync-positions`, { method: 'POST' });
+      const b = await r.json();
+      if (b.ok && b.data) {
+        setSyncView({
+          accountId,
+          ok: true,
+          text: 'fetched ' + b.data.fetched + ', inserted ' + b.data.inserted + ', updated ' + b.data.updated + ', closed ' + b.data.closed,
+        });
+        await load();
+      } else {
+        setSyncView({ accountId, ok: false, text: (b.error || 'sync failed') + (b.detail ? ' — ' + b.detail : '') });
+      }
+    } catch (e) {
+      setSyncView({ accountId, ok: false, text: String(e) });
+    } finally { setSyncBusyId(null); }
   };
 
   useEffect(() => {
@@ -380,6 +402,7 @@ export default function BrokersPage() {
                         <button type="button" disabled={busyId === c.account_id} onClick={() => { void workerAction(c.account_id, 'start'); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Start</button>
                         <button type="button" disabled={busyId === c.account_id} onClick={() => { void workerAction(c.account_id, 'stop'); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Stop</button>
                         <button type="button" disabled={logBusyId === c.account_id} onClick={() => { void openLog(c.account_id); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Log</button>
+                        <button type="button" disabled={syncBusyId === c.account_id} onClick={() => { void syncPositions(c.account_id); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Sync</button>
                       </div>
                     </td>
                   </tr>
@@ -469,6 +492,15 @@ export default function BrokersPage() {
           </div>
         )}
       </Panel>
+
+      {syncView && (
+        <Panel title={'Position sync — ' + syncView.accountId} density="tight">
+          <div className={'text-2xs ' + (syncView.ok ? 'text-pos' : 'text-neg')}>{syncView.text}</div>
+          <div className="mt-2">
+            <button type="button" onClick={() => setSyncView(null)} className="cf-focus border border-line bg-bg1 px-2 py-1 text-2xs uppercase text-t1 hover:text-t0">Close</button>
+          </div>
+        </Panel>
+      )}
 
       {logView && (
         <Panel title={'Worker log — ' + logView.accountId} subtitle={'status: ' + logView.status + (logView.lastError ? ' | last_error: ' + logView.lastError : '')} density="tight">
