@@ -570,7 +570,25 @@ export function migrateBrokerWorkers(db: DatabaseSync): void {
         UNIQUE(account_id, canonical_symbol)
       );
       CREATE INDEX IF NOT EXISTS idx_symbol_mappings_account ON symbol_mappings(account_id);
-      CREATE INDEX IF NOT EXISTS idx_symbol_mappings_broker ON symbol_mappings(account_id, broker_symbol);
+            CREATE INDEX IF NOT EXISTS idx_symbol_mappings_broker ON symbol_mappings(account_id, broker_symbol);
+      CREATE TABLE IF NOT EXISTS broker_orders (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        client_order_id TEXT,
+        broker_ticket TEXT,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL,
+        order_type TEXT NOT NULL,
+        qty REAL NOT NULL,
+        price REAL,
+        status TEXT NOT NULL DEFAULT 'SUBMITTED',
+        status_reason TEXT,
+        raw_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_broker_orders_account ON broker_orders(account_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_broker_orders_ticket ON broker_orders(broker_ticket);
     `);
   } catch (e) {
     console.error('[db] migrateBrokerWorkers failed:', e);

@@ -53,13 +53,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._check(): return
         u = urlparse(self.path)
+        try:
+            length = int(self.headers.get('content-length', '0') or '0')
+            raw = self.rfile.read(length) if length > 0 else b'{}'
+            body = json.loads(raw.decode('utf-8'))
+        except Exception as e:
+            return self._send(400, {'ok': False, 'error': 'invalid body: ' + str(e)})
         if u.path == '/order_send':
-            try:
-                length = int(self.headers.get('content-length', '0') or '0')
-                raw = self.rfile.read(length) if length > 0 else b'{}'
-                body = json.loads(raw.decode('utf-8'))
-            except Exception as e:
-                return self._send(400, {'ok': False, 'error': 'invalid body: ' + str(e)})
             self._send(200, {'ok': True, 'data': {
                 'ticket': 777888,
                 'deal': 777888,
@@ -67,7 +67,14 @@ class Handler(BaseHTTPRequestHandler):
                 'volume': body.get('qty', 0.1),
                 'retcode': 10009,
                 'comment': 'mock fill',
+                'type': body.get('type', 'MARKET'),
             }})
+            return
+        if u.path == '/position_modify':
+            self._send(200, {'ok': True, 'data': {'ticket': body.get('ticket'), 'sl': body.get('sl'), 'tp': body.get('tp'), 'retcode': 10009}})
+            return
+        if u.path == '/position_close':
+            self._send(200, {'ok': True, 'data': {'ticket': body.get('ticket'), 'closed_volume': body.get('qty', 0.1), 'retcode': 10009}})
             return
         self._send(501, {'ok': False, 'error': 'mock: POST not implemented for ' + u.path})
 

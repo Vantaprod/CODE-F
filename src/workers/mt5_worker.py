@@ -208,19 +208,28 @@ class Handler(BaseHTTPRequestHandler):
         if not self._check_auth():
             return
         parsed = urlparse(self.path)
-        if parsed.path == '/order_send':
-            if os.environ.get('CODEF_ALLOW_EXECUTION') != 'true':
-                return self._send(501, {'ok': False, 'error': 'execution disabled (set CODEF_ALLOW_EXECUTION=true)'})
-            try:
-                length = int(self.headers.get('content-length', '0') or '0')
-                raw = self.rfile.read(length) if length > 0 else b'{}'
-                body = json.loads(raw.decode('utf-8'))
-            except Exception as e:
-                return self._send(400, {'ok': False, 'error': 'invalid body: ' + str(e)})
-            if not ensure_init():
-                return self._send(503, {'ok': False, 'error': 'mt5 not initialized: ' + str(mt5.last_error())})
+        path = parsed.path
+        if path not in ('/order_send', '/position_modify', '/position_close'):
+            return self._send(404, {'ok': False, 'error': 'unknown endpoint: ' + path})
+        if os.environ.get('CODEF_ALLOW_EXECUTION') != 'true':
+            return self._send(501, {'ok': False, 'error': 'execution disabled (set CODEF_ALLOW_EXECUTION=true)'})
+        try:
+            length = int(self.headers.get('content-length', '0') or '0')
+            raw = self.rfile.read(length) if length > 0 else b'{}'
+            body = json.loads(raw.decode('utf-8'))
+        except Exception as e:
+            return self._send(400, {'ok': False, 'error': 'invalid body: ' + str(e)})
+        if not ensure_init():
+            return self._send(503, {'ok': False, 'error': 'mt5 not initialized: ' + str(mt5.last_error())})
+
+        done_codes = {getattr(mt5, 'TRADE_RETCODE_DONE', 10009)}
+        if hasattr(mt5, 'TRADE_RETCODE_PLACED'):
+            done_codes.add(mt5.TRADE_RETCODE_PLACED)
+
+        if path == '/order_send':
             sym_raw = str(body.get('symbol') or '').strip()
             side = str(body.get('side') or '').upper()
+            order_type = str(body.get('type') or 'MARKET').upper()
             qty = body.get('qty')
             if not sym_raw or side not in ('BUY', 'SELL') or qty is None:
                 return self._send(400, {'ok': False, 'error': 'symbol, side (BUY|SELL), qty required'})
@@ -233,23 +242,38 @@ class Handler(BaseHTTPRequestHandler):
             sym = resolve_symbol(sym_raw)
             if not sym:
                 return self._send(404, {'ok': False, 'error': 'symbol not found: ' + sym_raw})
-            tick = mt5.symbol_info_tick(sym)
-            if tick is None:
-                return self._send(503, {'ok': False, 'error': 'no tick for ' + sym})
             is_buy = side == 'BUY'
-            price = tick.ask if is_buy else tick.bid
             request = {
-                'action': mt5.TRADE_ACTION_DEAL,
                 'symbol': sym,
                 'volume': qty,
-                'type': mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL,
-                'price': float(price),
                 'deviation': 10,
                 'magic': 20260102,
                 'comment': str(body.get('clientOrderId') or '')[:31],
                 'type_time': mt5.ORDER_TIME_GTC,
-                'type_filling': mt5.ORDER_FILLING_IOC,
             }
+            if order_type in ('LIMIT', 'STOP'):
+                price_raw = body.get('price', body.get('limitPrice'))
+                try:
+                    px = float(price_raw)
+                    if px <= 0:
+                        raise ValueError
+                except Exception:
+                    return self._send(400, {'ok': False, 'error': 'price > 0 required for LIMIT/STOP'})
+                request['action'] = mt5.TRADE_ACTION_PENDING
+                if order_type == 'LIMIT':
+                    request['type'] = mt5.ORDER_TYPE_BUY_LIMIT if is_buy else mt5.ORDER_TYPE_SELL_LIMIT
+                else:
+                    request['type'] = mt5.ORDER_TYPE_BUY_STOP if is_buy else mt5.ORDER_TYPE_SELL_STOP
+                request['price'] = px
+                request['type_filling'] = getattr(mt5, 'ORDER_FILLING_RETURN', mt5.ORDER_FILLING_IOC)
+            else:
+                tick = mt5.symbol_info_tick(sym)
+                if tick is None:
+                    return self._send(503, {'ok': False, 'error': 'no tick for ' + sym})
+                request['action'] = mt5.TRADE_ACTION_DEAL
+                request['type'] = mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL
+                request['price'] = float(tick.ask if is_buy else tick.bid)
+                request['type_filling'] = mt5.ORDER_FILLING_IOC
             if body.get('sl') is not None:
                 try:
                     request['sl'] = float(body['sl'])
@@ -267,21 +291,110 @@ class Handler(BaseHTTPRequestHandler):
             if result is None:
                 return self._send(503, {'ok': False, 'error': 'order_send returned None: ' + str(mt5.last_error())})
             retcode = int(getattr(result, 'retcode', 0))
-            if retcode != mt5.TRADE_RETCODE_DONE:
+            if retcode not in done_codes:
                 return self._send(200, {'ok': False, 'error': 'broker retcode ' + str(retcode) + ': ' + str(getattr(result, 'comment', '') or '')})
-            return self._send(200, {
-                'ok': True,
-                'data': {
-                    'ticket': getattr(result, 'order', None),
-                    'deal': getattr(result, 'deal', None),
-                    'price': getattr(result, 'price', None),
-                    'volume': getattr(result, 'volume', None),
-                    'retcode': retcode,
-                    'comment': str(getattr(result, 'comment', '') or ''),
-                },
-            })
-        return self._send(404, {'ok': False, 'error': 'unknown endpoint: ' + parsed.path})
+            return self._send(200, {'ok': True, 'data': {
+                'ticket': getattr(result, 'order', None),
+                'deal': getattr(result, 'deal', None),
+                'price': getattr(result, 'price', None),
+                'volume': getattr(result, 'volume', None),
+                'retcode': retcode,
+                'comment': str(getattr(result, 'comment', '') or ''),
+                'type': order_type,
+            }})
 
+        # -------- /position_modify --------
+        if path == '/position_modify':
+            try:
+                ticket = int(body.get('ticket'))
+            except Exception:
+                return self._send(400, {'ok': False, 'error': 'ticket required'})
+            allp = mt5.positions_get()
+            if allp is None:
+                return self._send(503, {'ok': False, 'error': 'positions_get failed: ' + str(mt5.last_error())})
+            pos = None
+            for p in allp:
+                if int(getattr(p, 'ticket', 0)) == ticket:
+                    pos = p
+                    break
+            if pos is None:
+                return self._send(404, {'ok': False, 'error': 'position not found: ' + str(ticket)})
+            sl = body.get('sl', pos.sl)
+            tp = body.get('tp', pos.tp)
+            try:
+                sl = float(sl) if sl is not None else pos.sl
+                tp = float(tp) if tp is not None else pos.tp
+            except Exception:
+                return self._send(400, {'ok': False, 'error': 'invalid sl/tp'})
+            request = {
+                'action': mt5.TRADE_ACTION_SLTP,
+                'position': ticket,
+                'symbol': pos.symbol,
+                'sl': sl,
+                'tp': tp,
+            }
+            try:
+                result = mt5.order_send(request)
+            except Exception as e:
+                return self._send(500, {'ok': False, 'error': 'position_modify exception: ' + str(e)})
+            if result is None:
+                return self._send(503, {'ok': False, 'error': 'position_modify returned None: ' + str(mt5.last_error())})
+            retcode = int(getattr(result, 'retcode', 0))
+            if retcode not in done_codes:
+                return self._send(200, {'ok': False, 'error': 'broker retcode ' + str(retcode) + ': ' + str(getattr(result, 'comment', '') or '')})
+            return self._send(200, {'ok': True, 'data': {'ticket': ticket, 'sl': sl, 'tp': tp, 'retcode': retcode}})
+
+        # -------- /position_close --------
+        if path == '/position_close':
+            try:
+                ticket = int(body.get('ticket'))
+            except Exception:
+                return self._send(400, {'ok': False, 'error': 'ticket required'})
+            allp = mt5.positions_get()
+            if allp is None:
+                return self._send(503, {'ok': False, 'error': 'positions_get failed: ' + str(mt5.last_error())})
+            pos = None
+            for p in allp:
+                if int(getattr(p, 'ticket', 0)) == ticket:
+                    pos = p
+                    break
+            if pos is None:
+                return self._send(404, {'ok': False, 'error': 'position not found: ' + str(ticket)})
+            close_vol = float(pos.volume)
+            if body.get('qty') is not None:
+                try:
+                    q = float(body.get('qty'))
+                    if q > 0:
+                        close_vol = min(q, close_vol)
+                except Exception:
+                    return self._send(400, {'ok': False, 'error': 'invalid qty'})
+            tick = mt5.symbol_info_tick(pos.symbol)
+            if tick is None:
+                return self._send(503, {'ok': False, 'error': 'no tick for ' + pos.symbol})
+            is_buy_pos = pos.type == mt5.POSITION_TYPE_BUY
+            request = {
+                'action': mt5.TRADE_ACTION_DEAL,
+                'symbol': pos.symbol,
+                'volume': close_vol,
+                'type': mt5.ORDER_TYPE_SELL if is_buy_pos else mt5.ORDER_TYPE_BUY,
+                'position': ticket,
+                'price': float(tick.bid if is_buy_pos else tick.ask),
+                'deviation': 10,
+                'magic': 20260102,
+                'comment': 'code-f close',
+                'type_time': mt5.ORDER_TIME_GTC,
+                'type_filling': mt5.ORDER_FILLING_IOC,
+            }
+            try:
+                result = mt5.order_send(request)
+            except Exception as e:
+                return self._send(500, {'ok': False, 'error': 'position_close exception: ' + str(e)})
+            if result is None:
+                return self._send(503, {'ok': False, 'error': 'position_close returned None: ' + str(mt5.last_error())})
+            retcode = int(getattr(result, 'retcode', 0))
+            if retcode not in done_codes:
+                return self._send(200, {'ok': False, 'error': 'broker retcode ' + str(retcode) + ': ' + str(getattr(result, 'comment', '') or '')})
+            return self._send(200, {'ok': True, 'data': {'ticket': ticket, 'closed_volume': close_vol, 'retcode': retcode}})
 
 def main():
     global WORKER_SECRET

@@ -1,6 +1,7 @@
 import { getDb } from '../db';
 import { getConnector } from './registry';
 import { syncBrokerPositions } from './position-sync';
+import { reconcileBrokerOrders } from './order-reconcile';
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 const DEFAULT_INTERVAL_MS = 30_000;
@@ -43,6 +44,7 @@ export async function runHeartbeatTick(): Promise<HeartbeatTickResult> {
         try {
           const sync = await syncBrokerPositions(r.account_id, 'heartbeat');
           if (sync.ok) synced++;
+          try { await reconcileBrokerOrders(r.account_id, 'heartbeat'); } catch {}
         } catch (e) {
           console.error('[heartbeat] auto-sync failed for ' + r.account_id + ':', e);
         }

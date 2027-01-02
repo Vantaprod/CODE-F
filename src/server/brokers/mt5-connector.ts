@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { getDb } from '../db';
 import { decryptSecret } from '../vault';
 import type { BrokerConnector, PlaceOrderInput, PlaceOrderResult, AccountInfo, ConnectorPosition } from './types';
@@ -158,9 +159,15 @@ export class MT5Connector implements BrokerConnector {
     if (!input.symbol || !input.side || !input.qty || input.qty <= 0) {
       return { ok: false, reason: 'symbol, side, qty>0 required' };
     }
-    const inputType = (input as any).type;
-    if (inputType && inputType !== 'MARKET') {
-      return { ok: false, reason: 'LIMIT/STOP broker execution not implemented in Phase 4a (MARKET only)' };
+    const type = String((input as any).type ?? 'MARKET').toUpperCase();
+    if (!['MARKET', 'LIMIT', 'STOP'].includes(type)) {
+      return { ok: false, reason: 'type must be MARKET, LIMIT or STOP' };
+    }
+    if (type !== 'MARKET') {
+      const price = (input as any).price ?? (input as any).limitPrice;
+      if (price == null || Number(price) <= 0) {
+        return { ok: false, reason: 'price > 0 required for LIMIT/STOP' };
+      }
     }
     const h = await this.getHealth(accountId);
     if (h.status !== 'connected') {
@@ -172,18 +179,49 @@ export class MT5Connector implements BrokerConnector {
   async placeOrder(accountId: string, input: PlaceOrderInput, ctx: any): Promise<PlaceOrderResult> {
     const v = await this.validateOrder(accountId, input);
     if (!v.ok) return { ok: false, error: v.reason ?? 'validation failed' };
+    const type = String((input as any).type ?? 'MARKET').toUpperCase();
     const brokerSymbol = this.resolveBrokerSymbol(input.symbol);
     const payload: any = {
       symbol: brokerSymbol,
       side: input.side,
       qty: input.qty,
+      type,
       clientOrderId: input.clientOrderId,
     };
+    if (type !== 'MARKET') {
+      payload.price = (input as any).price ?? (input as any).limitPrice;
+    }
     if ((input as any).stopLoss != null) payload.sl = (input as any).stopLoss;
     if ((input as any).takeProfit != null) payload.tp = (input as any).takeProfit;
+
     const r = await this.callPost('/order_send', payload);
     if (!r.ok) return { ok: false, error: r.error ?? 'order_send failed' };
     const d = r.data ?? {};
+
+    try {
+      const db = getDb();
+      const now = new Date().toISOString();
+      const id = 'bo-' + (crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2, 10)));
+      db.prepare(`
+        INSERT OR REPLACE INTO broker_orders
+        (id, account_id, client_order_id, broker_ticket, symbol, side, order_type, qty, price, status, status_reason, raw_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', NULL, ?, ?, ?)
+      `).run(
+        id,
+        accountId,
+        input.clientOrderId ?? null,
+        d.ticket != null ? String(d.ticket) : null,
+        input.symbol,
+        input.side,
+        type,
+        Number(input.qty),
+        (payload.price != null ? Number(payload.price) : (d.price != null ? Number(d.price) : null)),
+        JSON.stringify(d),
+        now,
+        now
+      );
+    } catch {}
+
     return {
       ok: true,
       orderId: d.ticket != null ? String(d.ticket) : undefined,
@@ -192,12 +230,20 @@ export class MT5Connector implements BrokerConnector {
       raw: d,
     };
   }
-
   async modifyPosition(accountId: string, positionId: string, changes: { stopLoss?: number; takeProfit?: number }): Promise<{ ok: boolean; error?: string }> {
-    return { ok: false, error: 'MT5 position modification not enabled until Phase 4' };
+    const payload: any = { ticket: positionId };
+    if (changes.stopLoss != null) payload.sl = changes.stopLoss;
+    if (changes.takeProfit != null) payload.tp = changes.takeProfit;
+    const r = await this.callPost('/position_modify', payload);
+    if (!r.ok) return { ok: false, error: r.error ?? 'position_modify failed' };
+    return { ok: true };
   }
 
   async closePosition(accountId: string, positionId: string, qty?: number): Promise<{ ok: boolean; error?: string }> {
-    return { ok: false, error: 'MT5 position close not enabled until Phase 4' };
+    const payload: any = { ticket: positionId };
+    if (qty != null) payload.qty = qty;
+    const r = await this.callPost('/position_close', payload);
+    if (!r.ok) return { ok: false, error: r.error ?? 'position_close failed' };
+    return { ok: true };
   }
 }
