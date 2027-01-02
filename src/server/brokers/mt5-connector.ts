@@ -48,11 +48,11 @@ export class MT5Connector implements BrokerConnector {
     // Worker owns the MT5 terminal; disconnect handled by stopping worker/terminal
   }
 
-  async getHealth(accountId: string): Promise<{ status: 'connected' | 'disconnected' | 'degraded'; lastHeartbeat?: string }> {
+  async getHealth(accountId: string): Promise<{ status: 'connected' | 'disconnected' | 'degraded'; lastHeartbeat?: string; detail?: string }> {
     const r = await this.call('/health');
     if (r.ok && r.connected) return { status: 'connected', lastHeartbeat: new Date().toISOString() };
-    if (r.ok && !r.connected) return { status: 'degraded' };
-    return { status: 'disconnected' };
+    if (r.ok && !r.connected) return { status: 'degraded', detail: r.error ?? 'worker up, MT5 not connected' };
+    return { status: 'disconnected', detail: r.error ?? 'worker unreachable' };
   }
 
   async getAccountInfo(accountId: string): Promise<AccountInfo | null> {

@@ -75,11 +75,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == '/health':
             if not ensure_init():
-                return self._send(200, {'ok': True, 'connected': False, 'error': 'mt5.initialize failed'})
+                return self._send(200, {'ok': True, 'connected': False, 'error': 'mt5.initialize failed: ' + str(mt5.last_error())})
             info = mt5.account_info()
             terminal = mt5.terminal_info()
             if info is None:
-                return self._send(200, {'ok': True, 'connected': False, 'error': 'no account info'})
+                return self._send(200, {'ok': True, 'connected': False, 'error': 'no account info: ' + str(mt5.last_error())})
             hedging = info.margin_mode == mt5.ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
             return self._send(200, {
                 'ok': True, 'connected': True,

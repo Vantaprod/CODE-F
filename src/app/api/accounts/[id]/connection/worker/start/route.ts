@@ -10,7 +10,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const r = startWorker(params.id, auth.actor);
     if (!r.ok) return NextResponse.json({ ok: false, error: r.error }, { status: 400 });
-    return NextResponse.json({ ok: true, data: { pid: r.pid, endpoint: r.endpoint, alreadyRunning: r.alreadyRunning ?? false } });
+    return NextResponse.json({
+      ok: true,
+      data: { pid: r.pid, endpoint: r.endpoint, alreadyRunning: r.alreadyRunning ?? false, logPath: r.logPath },
+    });
   } catch (e) {
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
   }
