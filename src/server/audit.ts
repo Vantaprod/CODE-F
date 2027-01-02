@@ -1,7 +1,7 @@
 import { getDb } from './db';
 
 export function logAudit(params: {
-  category: 'ORDER' | 'RISK' | 'MODE' | 'LIMIT' | 'SYSTEM' | 'STRATEGY';
+  category: 'ORDER' | 'RISK' | 'MODE' | 'LIMIT' | 'SYSTEM' | 'STRATEGY' | 'BROKER';
   actor: string;
   action: string;
   target?: string;

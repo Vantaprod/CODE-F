@@ -43,3 +43,7 @@ next-env.d.ts
 .npmrc
 yarn-error.log*
 .pnpm-store/
+# Python
+__pycache__/
+*.pyc
+*.pyo
