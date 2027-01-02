@@ -34,7 +34,7 @@ describe('MT5Connector symbol mapping (Phase 2b)', () => {
       'INSERT INTO symbol_mappings (id, account_id, canonical_symbol, broker_symbol, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
     ).run('sm-1', 'mt5-demo-1', 'EURUSD', 'EURUSDm', now, now);
 
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string) => ({
       ok: true,
       json: async () => ({ ok: true, data: { bid: 1.08, ask: 1.0802, last: 1.0801 } }),
     }));
@@ -50,7 +50,7 @@ describe('MT5Connector symbol mapping (Phase 2b)', () => {
 
   it('getQuote falls back to input symbol when no mapping exists', async () => {
     setupConnection('mt5-demo-1');
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string) => ({
       ok: true,
       json: async () => ({ ok: true, data: { bid: 1.08, ask: 1.0802, last: 1.0801 } }),
     }));
