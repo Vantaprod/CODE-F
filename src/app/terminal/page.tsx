@@ -813,11 +813,11 @@ export default function TerminalPage() {
                 </div>
                 <div>
                   <label className="cf-label text-2xs">Time in force</label>
-                  <select value={tif} onChange={(e) => setTif(e.target.value as any)} className="cf-focus mt-0.5 w-full border border-line bg-bg2 px-2 py-1 text-xs text-t0">
-                    <option value="GTC">GTC</option>
-                    <option value="IOC">IOC</option>
-                    <option value="FOK">FOK</option>
-                  </select>
+                  <div className="mt-0.5 flex flex-wrap gap-1">
+  <button type="button" onClick={() => setTif('GTC' as any)} className={'cf-focus border px-2 py-1 text-2xs font-semibold uppercase tracking-wider ' + (tif === 'GTC' ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-bg1 text-t1 hover:text-t0')}>GTC</button>
+  <button type="button" onClick={() => setTif('IOC' as any)} className={'cf-focus border px-2 py-1 text-2xs font-semibold uppercase tracking-wider ' + (tif === 'IOC' ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-bg1 text-t1 hover:text-t0')}>IOC</button>
+  <button type="button" onClick={() => setTif('FOK' as any)} className={'cf-focus border px-2 py-1 text-2xs font-semibold uppercase tracking-wider ' + (tif === 'FOK' ? 'border-accent bg-accent/10 text-accent' : 'border-line bg-bg1 text-t1 hover:text-t0')}>FOK</button>
+</div>
                 </div>
                 {orderFeedback ? (
                   <div className={cn('border px-2 py-1 text-2xs', orderFeedback.ok ? 'border-pos/50 bg-pos/10 text-pos' : 'border-neg/50 bg-neg/10 text-neg')}>{orderFeedback.message}</div>
