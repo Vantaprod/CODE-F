@@ -15,9 +15,17 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const connector = getConnector(params.id);
     const health = await connector.getHealth(params.id);
     const now = new Date().toISOString();
-    db.prepare('UPDATE account_connections SET worker_status = ?, last_heartbeat_at = ?, updated_at = ? WHERE account_id = ?')
-      .run(health.status, now, now, params.id);
-    return NextResponse.json({ ok: true, data: { status: health.status, lastHeartbeat: health.lastHeartbeat ?? now } });
+    db.prepare(
+      'UPDATE account_connections SET worker_status = ?, last_heartbeat_at = ?, last_error = ?, updated_at = ? WHERE account_id = ?'
+    ).run(health.status, now, health.detail ?? null, now, params.id);
+    return NextResponse.json({
+      ok: true,
+      data: {
+        status: health.status,
+        lastHeartbeat: health.lastHeartbeat ?? now,
+        detail: health.detail ?? null,
+      },
+    });
   } catch (e) {
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
   }

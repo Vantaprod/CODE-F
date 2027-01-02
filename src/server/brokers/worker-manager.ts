@@ -6,7 +6,7 @@ import { decryptSecret } from '../vault';
 import { logAudit } from '../audit';
 
 export type WorkerStartResult =
-  | { ok: true; pid: number; endpoint: string; alreadyRunning?: boolean }
+  | { ok: true; pid: number; endpoint: string; alreadyRunning?: boolean; logPath: string }
   | { ok: false; error: string };
 
 function getRow(accountId: string): any {
@@ -16,12 +16,7 @@ function getRow(accountId: string): any {
 
 function isPidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+  try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
 function parsePort(endpoint: string): { host: string; port: number } | null {
@@ -29,9 +24,7 @@ function parsePort(endpoint: string): { host: string; port: number } | null {
     const u = new URL(endpoint);
     const port = u.port ? Number(u.port) : (u.protocol === 'https:' ? 443 : 80);
     return { host: u.hostname, port };
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 function killPid(pid: number): void {
@@ -42,9 +35,23 @@ function killPid(pid: number): void {
     } else {
       process.kill(pid, 'SIGTERM');
     }
-  } catch {
-    // best effort
-  }
+  } catch {}
+}
+
+export function getWorkerLogPath(accountId: string): string {
+  const dir = path.join(process.cwd(), 'data', 'workers');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const safe = accountId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return path.join(dir, `${safe}.log`);
+}
+
+export function readWorkerLog(accountId: string, tailLines = 200): string {
+  const p = getWorkerLogPath(accountId);
+  if (!fs.existsSync(p)) return '';
+  const raw = fs.readFileSync(p, 'utf8');
+  const lines = raw.split(/\r?\n/);
+  if (lines.length <= tailLines) return raw;
+  return lines.slice(-tailLines).join('\n');
 }
 
 export function startWorker(accountId: string, actor: string): WorkerStartResult {
@@ -54,7 +61,7 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
 
   const existingPid = row.worker_pid ? Number(row.worker_pid) : null;
   if (existingPid && isPidAlive(existingPid)) {
-    return { ok: true, pid: existingPid, endpoint: row.worker_endpoint, alreadyRunning: true };
+    return { ok: true, pid: existingPid, endpoint: row.worker_endpoint, alreadyRunning: true, logPath: getWorkerLogPath(accountId) };
   }
 
   const parsed = parsePort(String(row.worker_endpoint || ''));
@@ -64,37 +71,63 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
   }
 
   let secret: string;
-  try {
-    secret = decryptSecret(row.worker_secret_ref);
-  } catch (e: any) {
-    return { ok: false, error: 'Failed to decrypt worker secret: ' + String(e?.message ?? e) };
-  }
+  try { secret = decryptSecret(row.worker_secret_ref); }
+  catch (e: any) { return { ok: false, error: 'Failed to decrypt worker secret: ' + String(e?.message ?? e) }; }
 
   const scriptPath = process.env.CODEF_WORKER_SCRIPT || path.join(process.cwd(), 'src', 'workers', 'mt5_worker.py');
-  if (!fs.existsSync(scriptPath)) {
-    return { ok: false, error: 'Worker script not found: ' + scriptPath };
-  }
+  if (!fs.existsSync(scriptPath)) return { ok: false, error: 'Worker script not found: ' + scriptPath };
 
   const python = process.env.CODEF_WORKER_PYTHON || 'python';
   const args = [scriptPath, '--port', String(parsed.port), '--secret', secret];
+
+  const logPath = getWorkerLogPath(accountId);
+  let logFd: number;
+  try { logFd = fs.openSync(logPath, 'w'); }
+  catch (e: any) { return { ok: false, error: 'Failed to open worker log file: ' + String(e?.message ?? e) }; }
 
   let child: ChildProcess;
   try {
     child = spawn(python, args, {
       cwd: process.cwd(),
       env: process.env,
-      stdio: 'ignore',
+      stdio: ['ignore', logFd, logFd],
       detached: process.platform !== 'win32',
       windowsHide: true,
     });
   } catch (e: any) {
+    try { fs.closeSync(logFd); } catch {}
     return { ok: false, error: 'Failed to spawn worker: ' + String(e?.message ?? e) };
   }
+
+  try { fs.closeSync(logFd); } catch {}
 
   const pid = child.pid ?? 0;
   if (!pid) return { ok: false, error: 'Worker process did not return a PID' };
 
   if (process.platform !== 'win32') child.unref();
+
+  child.on('error', (err: any) => {
+    try {
+      const now = new Date().toISOString();
+      getDb().prepare(
+        "UPDATE account_connections SET worker_status = 'disconnected', worker_pid = NULL, last_error = ?, updated_at = ? WHERE account_id = ? AND worker_pid = ?"
+      ).run('spawn error: ' + String(err?.message ?? err), now, accountId, pid);
+    } catch {}
+  });
+
+  child.on('exit', (code, signal) => {
+    try {
+      const db2 = getDb();
+      const cur = db2.prepare('SELECT worker_pid FROM account_connections WHERE account_id = ?').get(accountId) as any;
+      if (cur && Number(cur.worker_pid) === pid) {
+        const now = new Date().toISOString();
+        const err = code !== 0 ? ('worker exited with code ' + code + (signal ? ' signal ' + signal : '')) : null;
+        db2.prepare(
+          "UPDATE account_connections SET worker_status = 'disconnected', worker_pid = NULL, last_error = COALESCE(?, last_error), updated_at = ? WHERE account_id = ?"
+        ).run(err, now, accountId);
+      }
+    } catch {}
+  });
 
   const now = new Date().toISOString();
   db.prepare(
@@ -107,12 +140,12 @@ export function startWorker(accountId: string, actor: string): WorkerStartResult
       actor,
       action: 'WORKER_STARTED',
       target: accountId,
-      detail: { pid, endpoint: row.worker_endpoint },
+      detail: { pid, endpoint: row.worker_endpoint, logPath },
       outcome: 'OK',
     });
   } catch {}
 
-  return { ok: true, pid, endpoint: row.worker_endpoint };
+  return { ok: true, pid, endpoint: row.worker_endpoint, logPath };
 }
 
 export function stopWorker(accountId: string, actor: string): { ok: boolean; error?: string; pid?: number } {
@@ -121,9 +154,7 @@ export function stopWorker(accountId: string, actor: string): { ok: boolean; err
   if (!row) return { ok: false, error: 'No broker connection configured for account ' + accountId };
 
   const pid = row.worker_pid ? Number(row.worker_pid) : null;
-  if (pid) {
-    killPid(pid);
-  }
+  if (pid) killPid(pid);
   const now = new Date().toISOString();
   db.prepare(
     "UPDATE account_connections SET worker_pid = NULL, worker_status = 'disconnected', updated_at = ? WHERE account_id = ?"

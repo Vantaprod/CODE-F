@@ -37,7 +37,7 @@ export interface BrokerConnector {
   readonly brokerName: string;
   connect(accountId: string): Promise<{ ok: boolean; error?: string }>;
   disconnect(accountId: string): Promise<void>;
-  getHealth(accountId: string): Promise<{ status: 'connected' | 'disconnected' | 'degraded'; lastHeartbeat?: string }>;
+  getHealth(accountId: string): Promise<{ status: 'connected' | 'disconnected' | 'degraded'; lastHeartbeat?: string; detail?: string }>;
   getAccountInfo(accountId: string): Promise<AccountInfo | null>;
   getQuote(accountId: string, symbol: string): Promise<{ last: number; bid: number; ask: number } | null>;
   getPositions(accountId: string): Promise<ConnectorPosition[]>;
