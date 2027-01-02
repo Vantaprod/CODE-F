@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""MT5 read-only worker - one HTTP server per broker account.
+
+Phase 2: reads only - no order_send, no modification.
+Endpoints (all require x-worker-secret header):
+  GET  /health
+  GET  /account_info
+  GET  /quote?symbol=EURUSD
+  GET  /positions
+  GET  /orders
+  GET  /history_deals?since=ISO
+  POST /order_send       -> 501 (execution disabled until Phase 4)
+"""
+import argparse
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+from datetime import datetime, timezone, timedelta
+
+try:
+    import MetaTrader5 as mt5
+except ImportError:
+    print("ERROR: MetaTrader5 package not installed. Run: pip install MetaTrader5", file=sys.stderr)
+    sys.exit(1)
+
+WORKER_SECRET = ""
+MT5_INITIALIZED = False
+
+
+def ensure_init() -> bool:
+    global MT5_INITIALIZED
+    if MT5_INITIALIZED:
+        return True
+    if not mt5.initialize():
+        return False
+    MT5_INITIALIZED = True
+    return True
+
+
+def resolve_symbol(symbol: str):
+    """Try the exact broker symbol; if not visible, attempt symbol_select."""
+    info = mt5.symbol_info(symbol)
+    if info is None:
+        return None
+    if not info.visible:
+        mt5.symbol_select(symbol, True)
+    return symbol
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        print("[worker] " + (fmt % args), file=sys.stderr)
+
+    def _send(self, status: int, payload):
+        body = json.dumps(payload).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _check_auth(self) -> bool:
+        if self.headers.get('x-worker-secret') != WORKER_SECRET:
+            self._send(401, {'ok': False, 'error': 'invalid worker secret'})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self._check_auth():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+
+        if path == '/health':
+            if not ensure_init():
+                return self._send(200, {'ok': True, 'connected': False, 'error': 'mt5.initialize failed'})
+            info = mt5.account_info()
+            terminal = mt5.terminal_info()
+            if info is None:
+                return self._send(200, {'ok': True, 'connected': False, 'error': 'no account info'})
+            hedging = info.margin_mode == mt5.ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
+            return self._send(200, {
+                'ok': True, 'connected': True,
+                'login': info.login, 'server': info.server,
+                'broker': info.company, 'currency': info.currency,
+                'balance': info.balance, 'equity': info.equity,
+                'margin': info.margin, 'margin_free': info.margin_free,
+                'leverage': info.leverage,
+                'hedging_mode': 'hedging' if hedging else 'netting',
+                'terminal_build': getattr(terminal, 'build', None) if terminal else None,
+            })
+
+        if path == '/account_info':
+            if not ensure_init():
+                return self._send(503, {'ok': False, 'error': 'mt5 not initialized'})
+            info = mt5.account_info()
+            if info is None:
+                return self._send(503, {'ok': False, 'error': 'no account info'})
+            hedging = info.margin_mode == mt5.ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
+            return self._send(200, {'ok': True, 'data': {
+                'login': info.login, 'server': info.server, 'broker': info.company,
+                'currency': info.currency, 'balance': info.balance, 'equity': info.equity,
+                'margin': info.margin, 'margin_free': info.margin_free, 'leverage': info.leverage,
+                'hedging_mode': 'hedging' if hedging else 'netting',
+            }})
+
+        if path == '/quote':
+            sym_raw = (qs.get('symbol') or [''])[0]
+            if not ensure_init():
+                return self._send(503, {'ok': False, 'error': 'mt5 not initialized'})
+            sym = resolve_symbol(sym_raw)
+            if not sym:
+                return self._send(404, {'ok': False, 'error': 'symbol not found: ' + sym_raw})
+            tick = mt5.symbol_info_tick(sym)
+            if tick is None:
+                return self._send(503, {'ok': False, 'error': 'no tick for ' + sym})
+            return self._send(200, {'ok': True, 'data': {
+                'symbol': sym, 'bid': tick.bid, 'ask': tick.ask,
+                'last': (tick.bid + tick.ask) / 2,
+                'asOf': datetime.fromtimestamp(tick.time, tz=timezone.utc).isoformat(),
+            }})
+
+        if path == '/positions':
+            if not ensure_init():
+                return self._send(503, {'ok': False, 'error': 'mt5 not initialized'})
+            pos = mt5.positions_get()
+            if pos is None:
+                return self._send(200, {'ok': True, 'data': []})
+            out = [{
+                'ticket': p.ticket, 'symbol': p.symbol,
+                'side': 'long' if p.type == mt5.POSITION_TYPE_BUY else 'short',
+                'qty': p.volume, 'avgPrice': p.price_open,
+                'stopLoss': p.sl, 'takeProfit': p.tp,
+                'profit': p.profit,
+                'openedAt': datetime.fromtimestamp(p.time, tz=timezone.utc).isoformat(),
+            } for p in pos]
+            return self._send(200, {'ok': True, 'data': out})
+
+        if path == '/orders':
+            if not ensure_init():
+                return self._send(503, {'ok': False, 'error': 'mt5 not initialized'})
+            orders = mt5.orders_get()
+            if orders is None:
+                return self._send(200, {'ok': True, 'data': []})
+            out = [{
+                'ticket': o.ticket, 'symbol': o.symbol,
+                'type': 'BUY' if o.type in (mt5.ORDER_TYPE_BUY, mt5.ORDER_TYPE_BUY_LIMIT, mt5.ORDER_TYPE_BUY_STOP) else 'SELL',
+                'qty': o.volume_current, 'price': o.price_open,
+                'stopLoss': o.sl, 'takeProfit': o.tp,
+                'state': o.state,
+            } for o in orders]
+            return self._send(200, {'ok': True, 'data': out})
+
+        if path == '/history_deals':
+            since = (qs.get('since') or [None])[0]
+            if not ensure_init():
+                return self._send(503, {'ok': False, 'error': 'mt5 not initialized'})
+            if since:
+                try:
+                    dt_from = datetime.fromisoformat(since.replace('Z', '+00:00'))
+                except Exception:
+                    return self._send(400, {'ok': False, 'error': 'invalid since timestamp'})
+                deals = mt5.history_deals_get(dt_from, datetime.now(timezone.utc))
+            else:
+                deals = mt5.history_deals_get(datetime.now(timezone.utc) - timedelta(days=7), datetime.now(timezone.utc))
+            if deals is None:
+                deals = ()
+            out = [{
+                'ticket': d.ticket, 'order': d.order, 'positionId': d.position_id,
+                'symbol': d.symbol, 'volume': d.volume, 'price': d.price,
+                'profit': d.profit, 'commission': d.commission, 'swap': d.swap,
+                'time': int(d.time),
+            } for d in deals]
+            return self._send(200, {'ok': True, 'data': out})
+
+        return self._send(404, {'ok': False, 'error': 'unknown endpoint: ' + path})
+
+    def do_POST(self):
+        if not self._check_auth():
+            return
+        parsed = urlparse(self.path)
+        if parsed.path == '/order_send':
+            return self._send(501, {'ok': False, 'error': 'MT5 execution not enabled until Phase 4'})
+        return self._send(404, {'ok': False, 'error': 'unknown endpoint: ' + parsed.path})
+
+
+def main():
+    global WORKER_SECRET
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=3105)
+    parser.add_argument('--secret', required=True, help='x-worker-secret value (64 hex chars)')
+    args = parser.parse_args()
+    WORKER_SECRET = args.secret
+    print("[worker] starting on 127.0.0.1:" + str(args.port), file=sys.stderr)
+    httpd = HTTPServer(('127.0.0.1', args.port), Handler)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("[worker] shutdown", file=sys.stderr)
+    finally:
+        mt5.shutdown()
+
+
+if __name__ == '__main__':
+    main()

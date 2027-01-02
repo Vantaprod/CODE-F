@@ -1,0 +1,119 @@
+import { getDb } from '../db';
+import { decryptSecret } from '../vault';
+import type { BrokerConnector, PlaceOrderInput, PlaceOrderResult, AccountInfo, ConnectorPosition } from './types';
+
+export class MT5Connector implements BrokerConnector {
+  readonly brokerId = 'mt5';
+  readonly brokerName = 'MetaTrader 5';
+  private accountId: string;
+
+  constructor(accountId: string) {
+    this.accountId = accountId;
+  }
+
+  private getConnection(): { worker_endpoint: string; worker_secret: string } | null {
+    const db = getDb();
+    const row = db.prepare('SELECT * FROM account_connections WHERE account_id = ?').get(this.accountId) as any;
+    if (!row) return null;
+    try {
+      const secret = decryptSecret(row.worker_secret_ref);
+      return { worker_endpoint: row.worker_endpoint, worker_secret: secret };
+    } catch {
+      return null;
+    }
+  }
+
+  private async call(path: string): Promise<any> {
+    const conn = this.getConnection();
+    if (!conn) return { ok: false, error: 'no MT5 connection configured for ' + this.accountId };
+    try {
+      const r = await fetch(conn.worker_endpoint + path, {
+        headers: { 'x-worker-secret': conn.worker_secret },
+      });
+      const body = await r.json().catch(() => ({ ok: false, error: 'invalid json' }));
+      return body;
+    } catch (e: any) {
+      return { ok: false, error: 'worker fetch failed: ' + String(e?.message ?? e) };
+    }
+  }
+
+  async connect(accountId: string): Promise<{ ok: boolean; error?: string }> {
+    const r = await this.call('/health');
+    if (!r.ok) return { ok: false, error: r.error ?? 'unreachable' };
+    if (!r.connected) return { ok: false, error: r.error ?? 'not connected to MT5' };
+    return { ok: true };
+  }
+
+  async disconnect(accountId: string): Promise<void> {
+    // Worker owns the MT5 terminal; disconnect handled by stopping worker/terminal
+  }
+
+  async getHealth(accountId: string): Promise<{ status: 'connected' | 'disconnected' | 'degraded'; lastHeartbeat?: string }> {
+    const r = await this.call('/health');
+    if (r.ok && r.connected) return { status: 'connected', lastHeartbeat: new Date().toISOString() };
+    if (r.ok && !r.connected) return { status: 'degraded' };
+    return { status: 'disconnected' };
+  }
+
+  async getAccountInfo(accountId: string): Promise<AccountInfo | null> {
+    const r = await this.call('/account_info');
+    if (!r.ok || !r.data) return null;
+    return {
+      id: accountId,
+      name: 'MT5 ' + r.data.login + '@' + r.data.server,
+      currency: r.data.currency,
+      cash: r.data.balance,
+      equity: r.data.equity,
+      realizedPnl: 0,
+      peakEquity: r.data.equity,
+    };
+  }
+
+  async getQuote(accountId: string, symbol: string): Promise<{ last: number; bid: number; ask: number } | null> {
+    const r = await this.call('/quote?symbol=' + encodeURIComponent(symbol));
+    if (!r.ok || !r.data) return null;
+    return { last: r.data.last, bid: r.data.bid, ask: r.data.ask };
+  }
+
+  async getPositions(accountId: string): Promise<ConnectorPosition[]> {
+    const r = await this.call('/positions');
+    if (!r.ok || !Array.isArray(r.data)) return [];
+    return r.data.map((p: any) => ({
+      id: 'mt5-' + p.ticket,
+      symbol: p.symbol,
+      side: p.side,
+      qty: p.qty,
+      avgPrice: p.avgPrice,
+      state: 'OPEN' as const,
+      source: 'mt5',
+      brokerPositionId: String(p.ticket),
+    }));
+  }
+
+  async getPendingOrders(accountId: string): Promise<any[]> {
+    const r = await this.call('/orders');
+    return r.ok && Array.isArray(r.data) ? r.data : [];
+  }
+
+  async getTradeHistory(accountId: string, since?: string): Promise<any[]> {
+    const q = since ? '?since=' + encodeURIComponent(since) : '';
+    const r = await this.call('/history_deals' + q);
+    return r.ok && Array.isArray(r.data) ? r.data : [];
+  }
+
+  async validateOrder(accountId: string, input: PlaceOrderInput): Promise<{ ok: boolean; reason?: string }> {
+    return { ok: false, reason: 'MT5 execution not enabled until Phase 4' };
+  }
+
+  async placeOrder(accountId: string, input: PlaceOrderInput, ctx: any): Promise<PlaceOrderResult> {
+    return { ok: false, error: 'MT5 execution not enabled until Phase 4' };
+  }
+
+  async modifyPosition(accountId: string, positionId: string, changes: { stopLoss?: number; takeProfit?: number }): Promise<{ ok: boolean; error?: string }> {
+    return { ok: false, error: 'MT5 position modification not enabled until Phase 4' };
+  }
+
+  async closePosition(accountId: string, positionId: string, qty?: number): Promise<{ ok: boolean; error?: string }> {
+    return { ok: false, error: 'MT5 position close not enabled until Phase 4' };
+  }
+}
