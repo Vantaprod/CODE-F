@@ -45,6 +45,25 @@ describe('MT5Connector (Phase 2 read-only)', () => {
     expect(info!.cash).toBeCloseTo(103512.52, 2);
   });
 
+  it('getAccountInfo returns optional broker extras when present', async () => {
+    setupConnection('mt5-demo-1');
+    mockWorker({
+      '/account_info': { ok: true, data: {
+        login: 10014308580, server: 'MetaQuotes-Demo', broker: 'MetaQuotes Ltd.',
+        currency: 'GBP', balance: 103512.52, equity: 103512.52,
+        margin: 1000, margin_free: 102512.52, leverage: 100, hedging_mode: 'hedging',
+      } },
+    });
+    const c = new MT5Connector('mt5-demo-1');
+    const info = await c.getAccountInfo('mt5-demo-1');
+    expect(info).toBeTruthy();
+    expect(info!.margin).toBe(1000);
+    expect(info!.margin_free).toBeCloseTo(102512.52, 2);
+    expect(info!.leverage).toBe(100);
+    expect(info!.hedging_mode).toBe('hedging');
+    expect(info!.broker_login).toBe('10014308580');
+    expect(info!.broker_server).toBe('MetaQuotes-Demo');
+  });
   it('getQuote reads bid/ask/last from worker /quote', async () => {
     setupConnection('mt5-demo-1');
     mockWorker({ '/quote': { ok: true, data: { symbol: 'EURUSDm', bid: 1.08, ask: 1.0802, last: 1.0801 } } });

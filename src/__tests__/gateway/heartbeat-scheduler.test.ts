@@ -50,6 +50,39 @@ describe('heartbeat scheduler (Phase 3a)', () => {
     expect(untouched.last_heartbeat_at).toBeNull();
   });
 
+  it('auto-sync on connected heartbeat syncs broker positions when CODEF_AUTO_SYNC_POSITIONS=true', async () => {
+    process.env.CODEF_AUTO_SYNC_POSITIONS = 'true';
+    try {
+      setupConnection('with-pid', 4242);
+
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('/health')) return { ok: true, json: async () => ({ ok: true, connected: true }) };
+        if (u.includes('/positions')) {
+          return {
+            ok: true,
+            json: async () => ({ ok: true, data: [
+              { ticket: 555111, symbol: 'EURUSDm', side: 'long', qty: 0.5, avgPrice: 1.08, stopLoss: null, takeProfit: null, profit: 0, openedAt: '2026-01-01T10:00:00Z' },
+            ] }),
+          };
+        }
+        return { ok: true, json: async () => ({ ok: false, error: 'not mocked: ' + u }) };
+      }));
+
+      const res = await runHeartbeatTick();
+      expect(res.polled).toBe(1);
+      expect(res.synced).toBe(1);
+
+      const posCount = (getDb().prepare("SELECT COUNT(*) as c FROM positions WHERE account_id = ? AND source = 'mt5'").get('with-pid') as any).c;
+      expect(posCount).toBe(1);
+      const row = getDb().prepare("SELECT symbol, qty, broker_position_id FROM positions WHERE account_id = ? AND source = 'mt5'").get('with-pid') as any;
+      expect(row.symbol).toBe('EURUSDm');
+      expect(row.qty).toBeCloseTo(0.5, 6);
+      expect(row.broker_position_id).toBe('555111');
+    } finally {
+      delete process.env.CODEF_AUTO_SYNC_POSITIONS;
+    }
+  });
   it('runHeartbeatTick records degraded detail when worker reports not connected', async () => {
     setupConnection('with-pid', 4242);
     vi.stubGlobal('fetch', vi.fn(async (_url: string) => ({

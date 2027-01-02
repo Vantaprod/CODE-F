@@ -3,6 +3,7 @@ import { getDb, setSetting } from '@/server/db';
 export function resetDb(): void {
   const db = getDb();
   const tables = [
+    'symbol_mappings',
     'accounts', 'positions', 'orders', 'executions', 'closed_trades',
     'equity_snapshots', 'audit_log', 'risk_limits', 'risk_limit_history',
     'strategy_signals', 'deployed_strategies', 'position_events',

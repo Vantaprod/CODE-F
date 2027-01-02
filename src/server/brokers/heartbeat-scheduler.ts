@@ -1,5 +1,6 @@
 import { getDb } from '../db';
 import { getConnector } from './registry';
+import { syncBrokerPositions } from './position-sync';
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 const DEFAULT_INTERVAL_MS = 30_000;
@@ -8,6 +9,7 @@ export interface HeartbeatTickResult {
   polled: number;
   updated: number;
   errors: number;
+  synced: number;
 }
 
 /**
@@ -20,7 +22,8 @@ export async function runHeartbeatTick(): Promise<HeartbeatTickResult> {
   const rows = db.prepare(
     'SELECT account_id FROM account_connections WHERE worker_pid IS NOT NULL'
   ).all() as Array<{ account_id: string }>;
-  let polled = 0, updated = 0, errors = 0;
+  const autoSync = process.env.CODEF_AUTO_SYNC_POSITIONS === 'true';
+  let polled = 0, updated = 0, errors = 0, synced = 0;
   for (const r of rows) {
     polled++;
     try {
@@ -31,6 +34,19 @@ export async function runHeartbeatTick(): Promise<HeartbeatTickResult> {
         'UPDATE account_connections SET worker_status = ?, last_heartbeat_at = ?, last_error = ?, updated_at = ? WHERE account_id = ?'
       ).run(h.status, now, h.detail ?? null, now, r.account_id);
       updated++;
+
+      // Phase 3d: opt-in position auto-sync. Fires only when the worker is
+      // connected and CODEF_AUTO_SYNC_POSITIONS=true. Degraded / disconnected
+      // states never trigger sync (safety: vanished positions must not be
+      // marked CLOSED because the worker is unreachable).
+      if (autoSync && h.status === 'connected') {
+        try {
+          const sync = await syncBrokerPositions(r.account_id, 'heartbeat');
+          if (sync.ok) synced++;
+        } catch (e) {
+          console.error('[heartbeat] auto-sync failed for ' + r.account_id + ':', e);
+        }
+      }
     } catch (e) {
       errors++;
       try {
@@ -41,7 +57,7 @@ export async function runHeartbeatTick(): Promise<HeartbeatTickResult> {
       } catch {}
     }
   }
-  return { polled, updated, errors };
+  return { polled, updated, errors, synced };
 }
 
 /**

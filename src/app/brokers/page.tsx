@@ -59,6 +59,8 @@ export default function BrokersPage() {
   const [logBusyId, setLogBusyId] = useState<string | null>(null);
   const [syncView, setSyncView] = useState<{ accountId: string; ok: boolean; text: string } | null>(null);
   const [syncBusyId, setSyncBusyId] = useState<string | null>(null);
+  const [accountInfoView, setAccountInfoView] = useState<{ accountId: string; ok: boolean; text: string } | null>(null);
+  const [accountInfoBusyId, setAccountInfoBusyId] = useState<string | null>(null);
 
   const load = async () => {
     try {
@@ -207,6 +209,28 @@ export default function BrokersPage() {
     } catch (e) {
       setSyncView({ accountId, ok: false, text: String(e) });
     } finally { setSyncBusyId(null); }
+  };
+
+  const refreshAccountInfo = async (accountId: string) => {
+    setAccountInfoBusyId(accountId);
+    try {
+      const r = await fetch(`/api/accounts/${encodeURIComponent(accountId)}/sync-account-info`, { method: 'POST' });
+      const b = await r.json();
+      if (b.ok && b.data) {
+        const d = b.data;
+        const parts: string[] = ['cash ' + d.cash, 'equity ' + d.equity, 'peak ' + d.peak_equity];
+        if (d.margin != null) parts.push('margin ' + d.margin);
+        if (d.margin_free != null) parts.push('free ' + d.margin_free);
+        if (d.leverage != null) parts.push('leverage 1:' + d.leverage);
+        if (d.hedging_mode) parts.push('mode ' + d.hedging_mode);
+        setAccountInfoView({ accountId, ok: true, text: parts.join(' | ') });
+        await load();
+      } else {
+        setAccountInfoView({ accountId, ok: false, text: (b.error || 'refresh failed') + (b.detail ? ' — ' + b.detail : '') });
+      }
+    } catch (e) {
+      setAccountInfoView({ accountId, ok: false, text: String(e) });
+    } finally { setAccountInfoBusyId(null); }
   };
 
   useEffect(() => {
@@ -403,6 +427,7 @@ export default function BrokersPage() {
                         <button type="button" disabled={busyId === c.account_id} onClick={() => { void workerAction(c.account_id, 'stop'); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Stop</button>
                         <button type="button" disabled={logBusyId === c.account_id} onClick={() => { void openLog(c.account_id); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Log</button>
                         <button type="button" disabled={syncBusyId === c.account_id} onClick={() => { void syncPositions(c.account_id); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Sync</button>
+                        <button type="button" disabled={accountInfoBusyId === c.account_id} onClick={() => { void refreshAccountInfo(c.account_id); }} className="cf-focus border border-line bg-bg1 px-2 py-0.5 text-2xs uppercase text-t1 hover:text-t0 disabled:opacity-40">Refresh</button>
                       </div>
                     </td>
                   </tr>
@@ -492,6 +517,15 @@ export default function BrokersPage() {
           </div>
         )}
       </Panel>
+
+      {accountInfoView && (
+        <Panel title={'Account info — ' + accountInfoView.accountId} density="tight">
+          <div className={'text-2xs ' + (accountInfoView.ok ? 'text-pos' : 'text-neg')}>{accountInfoView.text}</div>
+          <div className="mt-2">
+            <button type="button" onClick={() => setAccountInfoView(null)} className="cf-focus border border-line bg-bg1 px-2 py-1 text-2xs uppercase text-t1 hover:text-t0">Close</button>
+          </div>
+        </Panel>
+      )}
 
       {syncView && (
         <Panel title={'Position sync — ' + syncView.accountId} density="tight">

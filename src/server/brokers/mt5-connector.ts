@@ -66,6 +66,12 @@ export class MT5Connector implements BrokerConnector {
       equity: r.data.equity,
       realizedPnl: 0,
       peakEquity: r.data.equity,
+      margin: r.data.margin,
+      margin_free: r.data.margin_free,
+      leverage: r.data.leverage,
+      hedging_mode: r.data.hedging_mode,
+      broker_login: String(r.data.login ?? ''),
+      broker_server: String(r.data.server ?? ''),
     };
   }
 

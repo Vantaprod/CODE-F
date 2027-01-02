@@ -23,6 +23,13 @@ export interface PlaceOrderResult {
 export interface AccountInfo {
   id: string; name: string; currency: string;
   cash: number; equity: number; realizedPnl: number; peakEquity: number;
+  // Optional broker-connector extras (populated by MT5Connector from worker /account_info)
+  margin?: number;
+  margin_free?: number;
+  leverage?: number;
+  hedging_mode?: string;
+  broker_login?: string;
+  broker_server?: string;
 }
 
 export interface ConnectorPosition {
