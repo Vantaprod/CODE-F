@@ -69,8 +69,19 @@ export class MT5Connector implements BrokerConnector {
     };
   }
 
+  resolveBrokerSymbol(symbol: string): string {
+    try {
+      const db = getDb();
+      const row = db.prepare('SELECT broker_symbol FROM symbol_mappings WHERE account_id = ? AND canonical_symbol = ?')
+        .get(this.accountId, symbol.toUpperCase()) as any;
+      if (row?.broker_symbol) return String(row.broker_symbol);
+    } catch {}
+    return symbol;
+  }
+
   async getQuote(accountId: string, symbol: string): Promise<{ last: number; bid: number; ask: number } | null> {
-    const r = await this.call('/quote?symbol=' + encodeURIComponent(symbol));
+    const brokerSymbol = this.resolveBrokerSymbol(symbol);
+    const r = await this.call('/quote?symbol=' + encodeURIComponent(brokerSymbol));
     if (!r.ok || !r.data) return null;
     return { last: r.data.last, bid: r.data.bid, ask: r.data.ask };
   }

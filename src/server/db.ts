@@ -17,6 +17,7 @@ export function getDb(): DatabaseSync {
   initSchema(db);
   migratePositionV2(db);
   migrateAccountsV2(db);
+  migrateBrokerWorkers(db);
   dbInstance = db;
   return db;
 }
@@ -539,3 +540,34 @@ export type AuditRow = {
   id: number; timestamp: string; category: string; actor: string;
   action: string; target: string | null; detail_json: string | null; outcome: string;
 };
+
+export function migrateBrokerWorkers(db: DatabaseSync): void {
+  try {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='account_connections'").all();
+    if (tables.length > 0) {
+      const cols = db.prepare('PRAGMA table_info(account_connections)').all() as Array<{ name: string }>;
+      if (!cols.some((c) => c.name === 'worker_pid')) {
+        db.exec('ALTER TABLE account_connections ADD COLUMN worker_pid INTEGER');
+      }
+      if (!cols.some((c) => c.name === 'worker_started_at')) {
+        db.exec('ALTER TABLE account_connections ADD COLUMN worker_started_at TEXT');
+      }
+    }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS symbol_mappings (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        canonical_symbol TEXT NOT NULL,
+        broker_symbol TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(account_id, canonical_symbol)
+      );
+      CREATE INDEX IF NOT EXISTS idx_symbol_mappings_account ON symbol_mappings(account_id);
+      CREATE INDEX IF NOT EXISTS idx_symbol_mappings_broker ON symbol_mappings(account_id, broker_symbol);
+    `);
+  } catch (e) {
+    console.error('[db] migrateBrokerWorkers failed:', e);
+    throw e;
+  }
+}
